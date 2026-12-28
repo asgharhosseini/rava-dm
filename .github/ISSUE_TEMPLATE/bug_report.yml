@@ -1,0 +1,16 @@
+name: Bug report
+description: Report a reproducible Rava problem
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Rava version and operating system
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps and expected / actual result
+      description: Redact personal URLs, cookies, credentials and download history.
+    validations:
+      required: true

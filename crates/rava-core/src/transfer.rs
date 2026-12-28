@@ -71,7 +71,9 @@ async fn send(request: RequestBuilder, cancel: &CancellationToken) -> Result<Res
                 tokio::select! { _ = cancel.cancelled() => bail!("Paused"), _ = tokio::time::sleep(Duration::from_secs(delay)) => {} }
             }
             Ok(response) => {
-                if !response.status().is_success() {
+                if !response.status().is_success()
+                    && response.status() != StatusCode::RANGE_NOT_SATISFIABLE
+                {
                     bail!("Server returned HTTP {}", response.status().as_u16());
                 }
                 if response
@@ -114,6 +116,22 @@ async fn probe(client: &Client, job: &Download, cancel: &CancellationToken) -> R
         cancel,
     )
     .await?;
+    if response.status() == StatusCode::RANGE_NOT_SATISFIABLE {
+        if response
+            .headers()
+            .get(header::CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok())
+            == Some("bytes */0")
+        {
+            return Ok(Metadata {
+                total: Some(0),
+                ranged: false,
+                etag: None,
+                modified: None,
+            });
+        }
+        bail!("Server rejected the probe byte range (HTTP 416)");
+    }
     let ranged = response.status() == StatusCode::PARTIAL_CONTENT;
     let total = if ranged {
         let (start, end, total) = response
@@ -204,7 +222,8 @@ pub(crate) async fn run(
     let meta = probe(&client, &previous, &cancel).await?;
     let same_identity = match (&previous.etag, &meta.etag) {
         (Some(a), Some(b)) => a == b,
-        _ => previous.last_modified.is_some() && previous.last_modified == meta.modified,
+        (None, None) => previous.last_modified.is_some() && previous.last_modified == meta.modified,
+        _ => false,
     };
     let resume = meta.ranged
         && previous.resumable
@@ -242,6 +261,7 @@ pub(crate) async fn run(
             job.etag = meta.etag;
             job.last_modified = meta.modified;
             job.segments = segments.clone();
+            job.sha256 = None;
             job.connections = count;
         })
         .await?;
@@ -290,7 +310,31 @@ pub(crate) async fn run(
         bail!("Some segments are incomplete");
     }
     // Merge off the async executor, then publish without overwriting an existing file.
-    let hash = tokio::task::spawn_blocking(move || assemble(&job, &directory, &cancel)).await??;
+    let (prepare_job, prepare_directory, prepare_cancel) =
+        (job.clone(), directory.clone(), cancel.clone());
+    let (output, hash) = tokio::task::spawn_blocking(move || {
+        assemble(&prepare_job, &prepare_directory, &prepare_cancel)
+    })
+    .await??;
+    // Persist the publication intent before the atomic rename. Startup can reconcile
+    // a crash between filesystem publication and the final SQLite state update.
+    manager
+        .update(id, |job| job.sha256 = Some(hash.clone()))
+        .await?;
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        if cancel.is_cancelled() {
+            bail!("Paused");
+        }
+        output
+            .persist_noclobber(job.directory.join(&job.filename))
+            .map_err(|e| e.error)
+            .context("Cannot publish file; destination may already exist")?;
+        if let Err(error) = std::fs::remove_dir_all(&directory) {
+            eprintln!("Temporary cleanup deferred: {error}");
+        }
+        Ok(())
+    })
+    .await??;
     Ok(hash)
 }
 
@@ -336,6 +380,9 @@ async fn download_part(
             }
         }
         let response = send(req, &cancel).await?;
+        if response.status() == StatusCode::RANGE_NOT_SATISFIABLE {
+            bail!("Server rejected this byte range (HTTP 416); retry to recheck the file");
+        }
         if job.resumable {
             let range = response
                 .headers()
@@ -368,6 +415,7 @@ async fn download_part(
         loop {
             let chunk = tokio::select! {
                 _ = cancel.cancelled() => {
+                    file.flush().await?;
                     file.sync_data().await?;
                     manager.progress(&job.id, segment.index, downloaded, false).await?;
                     bail!("Paused");
@@ -393,6 +441,7 @@ async fn download_part(
             file.write_all(&chunk).await?;
             downloaded += chunk.len() as u64;
             if checkpoint.elapsed() >= Duration::from_millis(400) {
+                file.flush().await?;
                 file.sync_data().await?;
                 manager
                     .progress(&job.id, segment.index, downloaded, false)
@@ -400,6 +449,7 @@ async fn download_part(
                 checkpoint = Instant::now();
             }
         }
+        file.flush().await?;
         file.sync_data().await?;
         let complete = !interrupted
             && segment
@@ -418,7 +468,11 @@ async fn download_part(
     bail!("Connection ended before this segment was complete; resume to retry")
 }
 
-fn assemble(job: &Download, directory: &Path, cancel: &CancellationToken) -> Result<String> {
+fn assemble(
+    job: &Download,
+    directory: &Path,
+    cancel: &CancellationToken,
+) -> Result<(tempfile::NamedTempFile, String)> {
     use std::io::{Read, Write};
     std::fs::create_dir_all(&job.directory)?;
     let mut output = tempfile::NamedTempFile::new_in(&job.directory)?;
@@ -452,13 +506,31 @@ fn assemble(job: &Download, directory: &Path, cancel: &CancellationToken) -> Res
         bail!("SHA-256 mismatch: the file was not published");
     }
     output.as_file().sync_all()?;
-    output
-        .persist_noclobber(job.directory.join(&job.filename))
-        .map_err(|e| e.error)
-        .context("Cannot publish file; destination may already exist")?;
-    // Cleanup failure must not turn a successfully published file into a failed transfer.
-    if let Err(error) = std::fs::remove_dir_all(directory) {
-        eprintln!("Temporary cleanup deferred: {error}");
+    Ok((output, hash))
+}
+
+pub(crate) fn published_file_matches(job: &Download) -> Result<bool> {
+    use std::io::Read;
+    let Some(expected) = &job.sha256 else {
+        return Ok(false);
+    };
+    let path = job.directory.join(&job.filename);
+    if !path.is_file()
+        || job
+            .total
+            .is_some_and(|n| path.metadata().map(|m| m.len() != n).unwrap_or(true))
+    {
+        return Ok(false);
     }
-    Ok(hash)
+    let mut file = std::fs::File::open(path)?;
+    let mut hash = Sha256::new();
+    let mut buffer = vec![0u8; 256 * 1024];
+    loop {
+        let size = file.read(&mut buffer)?;
+        if size == 0 {
+            break;
+        }
+        hash.update(&buffer[..size]);
+    }
+    Ok(format!("{:x}", hash.finalize()) == *expected)
 }

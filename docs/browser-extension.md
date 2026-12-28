@@ -1,0 +1,59 @@
+# Rava Connect setup
+
+Download the browser extension ZIP from [Rava releases](https://github.com/asgharhosseini/rava-dm/releases). Install Rava itself first. Node.js and Rust are only needed by developers, not by release users.
+
+## Chrome, Edge, Brave and Opera
+
+1. Extract the ZIP to a permanent folder. Open your browser's extensions page (`chrome://extensions`, `edge://extensions`, `brave://extensions`, or `opera://extensions`).
+2. Enable developer mode, choose **Load unpacked**, and select the extracted `chromium` directory.
+3. Copy the extension's 32-letter ID from that page.
+4. Open **Browser extension** in Rava and register the browser and extension ID. Alternatively, run the native host registration command below.
+5. In the extension popup, click **Check connection**. Keep Rava open to process queued downloads.
+
+Registration only uses the current user's browser settings. It does not install a browser extension automatically or change your normal browser profile preferences. Moving the unpacked extension folder can change its ID; register it again if needed.
+
+## Firefox
+
+1. Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `firefox/manifest.json` from the ZIP.
+2. Register Firefox in Rava or use the command below. Firefox's extension ID is `rava@asgharhosseini.github.io`.
+3. Check the connection in the popup. This unsigned temporary extension is removed when Firefox restarts. Permanent Firefox distribution requires Mozilla signing and is not included in this alpha.
+
+## Command-line registration
+
+On Windows, run from the Rava installation or portable directory:
+
+```powershell
+.\rava-native.exe --register --browser chrome --extension-id YOUR_EXTENSION_ID
+.\rava-native.exe --register --browser edge --extension-id YOUR_EXTENSION_ID
+.\rava-native.exe --register --browser firefox
+```
+
+On macOS, with Rava installed in Applications:
+
+```sh
+/Applications/Rava.app/Contents/MacOS/rava-native --register --browser chrome --extension-id YOUR_EXTENSION_ID
+/Applications/Rava.app/Contents/MacOS/rava-native --register --browser firefox
+```
+
+Browser options: `chrome`, `edge`, `brave`, `chromium`, `opera`, `firefox`. Nonstandard browsers may use different manifest locations; Chrome and Firefox are the primary integration targets. Safari's native bridge is not implemented.
+
+## How it works
+
+Native Messaging passes length-framed JSON over stdin/stdout to `rava-native`. Browser allowlists and a second app-side origin allowlist restrict the callers. The host validates URLs and message fields, commits a queued download to SQLite and only then acknowledges it. The desktop scheduler imports new entries every 300 ms.
+
+Automatic capture is off by default. When enabled, Rava cancels the browser download only after durable intake succeeds. Private-mode downloads and non-HTTP(S) URLs are not intercepted. A closed desktop app means queued transfers wait until you open it. Direct audio/video source links are discoverable; encrypted/adaptive stream processing is not included. Session cookies and POST requests are not forwarded in this alpha.
+
+Page discovery requires a user gesture and uses `activeTab`; it does not request blanket access to all browsing. Up to 100 links can be selected. A failed transfer to the native host leaves the browser download running.
+
+## Development
+
+```sh
+npm run extension:build
+npm run cargo -- build -p rava-native -p rava-cli
+```
+
+Load `extensions/dist/chromium` or `extensions/dist/firefox/manifest.json`. Register `target/debug/rava-native` (`.exe` on Windows). `RAVA_DATA_DIR` is available for isolated automated tests; normal browser and desktop processes must share the same app data directory.
+
+## Remove integration
+
+Remove the extension in your browser. The native host cannot be contacted by that extension after removal. Manifests use the name `io.github.asgharhosseini.rava`; Windows registrations are under the current user's `Software/<browser vendor>/NativeMessagingHosts` registry path. macOS manifests are in the browser's `NativeMessagingHosts` directory under `~/Library/Application Support`. Retained download history is intentionally not deleted by uninstalling the desktop app.

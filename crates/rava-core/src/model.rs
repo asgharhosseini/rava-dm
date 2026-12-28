@@ -150,6 +150,7 @@ pub fn validate_url(value: &str) -> Result<Url> {
 }
 
 pub fn safe_filename(value: &str) -> String {
+    let mut budget = 180usize;
     let cleaned: String = value
         .chars()
         .map(|c| {
@@ -159,7 +160,14 @@ pub fn safe_filename(value: &str) -> String {
                 c
             }
         })
-        .take(180)
+        .take_while(|c| {
+            if c.len_utf8() > budget {
+                false
+            } else {
+                budget -= c.len_utf8();
+                true
+            }
+        })
         .collect();
     let trimmed = cleaned.trim().trim_end_matches(['.', ' ']);
     let stem = trimmed.split('.').next().unwrap_or("").to_uppercase();

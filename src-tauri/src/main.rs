@@ -78,11 +78,53 @@ fn open_external(app: tauri::AppHandle, target: String) -> CommandResult<()> {
     let url = match target.as_str() {
         "github" => rava_core::GITHUB_URL,
         "donate" => rava_core::DONATE_URL,
+        "releases" => "https://github.com/asgharhosseini/rava-dm/releases",
         _ => return Err("Unknown external link".into()),
     };
     app.opener()
         .open_url(url, None::<&str>)
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn register_browser_host(
+    app: tauri::AppHandle,
+    browser: String,
+    extension_id: String,
+) -> CommandResult<String> {
+    if !["chrome", "edge", "brave", "chromium", "opera", "firefox"].contains(&browser.as_str()) {
+        return Err("Unknown browser".into());
+    }
+    if browser != "firefox"
+        && (extension_id.len() != 32 || !extension_id.chars().all(|c| ('a'..='p').contains(&c)))
+    {
+        return Err("Copy the 32-letter extension ID from your browser".into());
+    }
+    let path = app
+        .path()
+        .resolve_external_bin("rava-native")
+        .map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut command = std::process::Command::new(path);
+        command.args(["--register", "--browser", &browser]);
+        if browser != "firefox" {
+            command.args(["--extension-id", &extension_id]);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        let output = command
+            .output()
+            .map_err(|e| format!("Cannot run the bundled browser host: {e}"))?;
+        if !output.status.success() {
+            return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn main() {
@@ -143,7 +185,8 @@ fn main() {
             replace_url,
             save_settings,
             open_folder,
-            open_external
+            open_external,
+            register_browser_host
         ])
         .build(tauri::generate_context!());
     match result {

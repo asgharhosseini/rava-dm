@@ -33,7 +33,11 @@ impl Manager {
         let mut jobs = store.list()?;
         for job in &mut jobs {
             if matches!(job.status, Status::Downloading | Status::Pausing) {
-                job.status = Status::Paused;
+                job.status = if transfer::published_file_matches(job).unwrap_or(false) {
+                    Status::Completed
+                } else {
+                    Status::Paused
+                };
                 job.speed = 0;
                 job.connections = 0;
                 store.save(job)?;
@@ -90,13 +94,19 @@ impl Manager {
             .collect();
         for id in candidates {
             let token = CancellationToken::new();
-            state.active.insert(id.clone(), token.clone());
-            state.samples.insert(id.clone(), (Instant::now(), 0));
+            let baseline = state
+                .jobs
+                .iter()
+                .find(|j| j.id == id)
+                .map(|j| j.downloaded)
+                .unwrap_or(0);
             if let Some(job) = state.jobs.iter_mut().find(|j| j.id == id) {
                 job.status = Status::Downloading;
                 job.error = None;
                 self.store.save(job)?;
             }
+            state.active.insert(id.clone(), token.clone());
+            state.samples.insert(id.clone(), (Instant::now(), baseline));
             let engine = self.clone();
             let config = settings.clone();
             tokio::spawn(async move {
@@ -231,20 +241,6 @@ impl Manager {
         }
         self.store.delete(id)?;
         state.jobs.remove(index);
-        Ok(())
-    }
-
-    pub async fn move_item(&self, id: &str, direction: i32) -> Result<()> {
-        let mut state = self.inner.lock().await;
-        let index = state
-            .jobs
-            .iter()
-            .position(|j| j.id == id)
-            .context("Download not found")?;
-        let next = (index as i32 + direction.signum())
-            .clamp(0, state.jobs.len().saturating_sub(1) as i32) as usize;
-        state.jobs.swap(index, next);
-        // Persist queue order using the existing creation order on the next launch.
         Ok(())
     }
 

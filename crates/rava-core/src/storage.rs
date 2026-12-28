@@ -25,6 +25,10 @@ impl Store {
         std::fs::create_dir_all(root)?;
         let connection = Connection::open(root.join("rava.db"))?;
         connection.busy_timeout(std::time::Duration::from_secs(10))?;
+        let version: u32 = connection.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if version > 1 {
+            bail!("This database belongs to a newer Rava version");
+        }
         connection.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
             CREATE TABLE IF NOT EXISTS downloads (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);

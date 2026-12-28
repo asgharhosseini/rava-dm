@@ -1,0 +1,438 @@
+use axum::{
+    body::{Body, Bytes},
+    extract::State,
+    http::{header, HeaderMap, Request, Response, StatusCode},
+    routing::get,
+    Router,
+};
+use rava_core::{AddRequest, Download, Manager, Status, Store};
+use sha2::{Digest, Sha256};
+use std::{
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
+    time::Duration,
+};
+use tempfile::TempDir;
+
+struct Server {
+    base: String,
+    version: Arc<AtomicUsize>,
+    ranges: Arc<Mutex<Vec<u64>>>,
+    task: tokio::task::JoinHandle<()>,
+}
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+#[derive(Clone)]
+struct ServerState {
+    version: Arc<AtomicUsize>,
+    ranges: Arc<Mutex<Vec<u64>>>,
+    retries: Arc<AtomicUsize>,
+}
+
+fn payload(version: usize) -> Vec<u8> {
+    (0..(3 * 1024 * 1024 + 17))
+        .map(|n| ((n % 251) as u8).wrapping_add(version as u8))
+        .collect()
+}
+
+async fn handler(
+    State(state): State<ServerState>,
+    headers: HeaderMap,
+    request: Request<Body>,
+) -> Response<Body> {
+    let path = request.uri().path();
+    let version = state.version.load(Ordering::SeqCst);
+    if path == "/retry" && state.retries.fetch_add(1, Ordering::SeqCst) == 0 {
+        return Response::builder()
+            .status(429)
+            .header("retry-after", "0")
+            .body(Body::empty())
+            .unwrap();
+    }
+    if path == "/empty" {
+        return if headers.contains_key(header::RANGE) {
+            Response::builder()
+                .status(416)
+                .header("content-range", "bytes */0")
+                .body(Body::empty())
+                .unwrap()
+        } else {
+            Response::builder()
+                .header("content-length", "0")
+                .body(Body::empty())
+                .unwrap()
+        };
+    }
+    let data = payload(version);
+    let size = data.len();
+    let mut start = 0;
+    let mut end = size - 1;
+    let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
+    let ranged = range.is_some() && !["/ignore", "/chunked"].contains(&path);
+    if ranged {
+        let parts = range
+            .unwrap()
+            .strip_prefix("bytes=")
+            .unwrap()
+            .split_once('-')
+            .unwrap();
+        start = parts.0.parse().unwrap();
+        end = parts.1.parse().unwrap();
+        if start > end || end >= size {
+            return Response::builder().status(416).body(Body::empty()).unwrap();
+        }
+        state.ranges.lock().unwrap().push(start as u64);
+    }
+    let mut response = Response::builder().header("etag", format!("\"v{version}\""));
+    if ranged {
+        response = response.status(StatusCode::PARTIAL_CONTENT).header(
+            "content-range",
+            format!(
+                "bytes {}-{end}/{size}",
+                if path == "/bad-range" {
+                    start + 1
+                } else {
+                    start
+                }
+            ),
+        );
+    }
+    if path != "/chunked" {
+        response = response.header("content-length", (end - start + 1).to_string());
+    }
+    let body_data = Arc::new(data[start..=end].to_vec());
+    let slow = path == "/slow";
+    let body = Body::from_stream(futures_util::stream::unfold(
+        (body_data, 0),
+        move |(data, offset)| async move {
+            if offset >= data.len() {
+                return None;
+            }
+            if slow {
+                tokio::time::sleep(Duration::from_millis(8)).await;
+            }
+            let next = (offset + 16 * 1024).min(data.len());
+            let bytes = Bytes::copy_from_slice(&data[offset..next]);
+            Some((Ok::<_, std::io::Error>(bytes), (data, next)))
+        },
+    ));
+    response.body(body).unwrap()
+}
+
+async fn server() -> Server {
+    let version = Arc::new(AtomicUsize::new(1));
+    let ranges = Arc::new(Mutex::new(Vec::new()));
+    let state = ServerState {
+        version: version.clone(),
+        ranges: ranges.clone(),
+        retries: Arc::new(AtomicUsize::new(0)),
+    };
+    let app = Router::new().fallback(get(handler)).with_state(state);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    Server {
+        base,
+        version,
+        ranges,
+        task,
+    }
+}
+
+async fn setup(
+    server: &Server,
+    path: &str,
+    settings_edit: impl FnOnce(&mut rava_core::Settings),
+) -> (TempDir, Arc<Manager>, Download) {
+    let temp = TempDir::new().unwrap();
+    let manager = Manager::open(&temp.path().join("data")).unwrap();
+    let mut settings = manager.settings().unwrap();
+    settings.download_dir = temp.path().join("files");
+    settings.categorize = false;
+    settings.connections = 3;
+    settings_edit(&mut settings);
+    manager.save_settings(&settings).unwrap();
+    let job = manager
+        .add(AddRequest {
+            url: format!("{}{path}", server.base),
+            filename: Some("fixture.bin".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    manager.start();
+    (temp, manager, job)
+}
+
+async fn wait_for(manager: &Manager, id: &str, predicate: impl Fn(&Download) -> bool) -> Download {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let job = manager.get(id).await.unwrap();
+            if predicate(&job) {
+                return job;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("Download state timed out")
+}
+
+async fn terminal(manager: &Manager, id: &str) -> Download {
+    wait_for(manager, id, |j| {
+        matches!(j.status, Status::Completed | Status::Failed)
+    })
+    .await
+}
+
+#[tokio::test]
+async fn segmented_download_is_byte_exact_and_native_intake_is_live() {
+    let server = server().await;
+    let (_temp, manager, job) = setup(&server, "/file", |_| {}).await;
+    let finished = terminal(&manager, &job.id).await;
+    assert_eq!(finished.status, Status::Completed, "{:?}", finished.error);
+    assert!(finished.segments.len() > 1);
+    let actual = std::fs::read(finished.directory.join(&finished.filename)).unwrap();
+    assert_eq!(actual, payload(1));
+    assert_eq!(
+        finished.sha256.unwrap(),
+        format!("{:x}", Sha256::digest(&actual))
+    );
+    let intake = Store::open(&_temp.path().join("data")).unwrap();
+    let second = intake
+        .enqueue(AddRequest {
+            url: format!("{}/second", server.base),
+            ..Default::default()
+        })
+        .unwrap();
+    wait_for(&manager, &job.id, |j| j.status == Status::Completed).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(
+        terminal(&manager, &second.id).await.status,
+        Status::Completed
+    );
+    manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn ignoring_range_falls_back_to_one_connection() {
+    let server = server().await;
+    let (_temp, manager, job) = setup(&server, "/ignore", |_| {}).await;
+    let finished = terminal(&manager, &job.id).await;
+    assert_eq!(finished.status, Status::Completed, "{:?}", finished.error);
+    assert!(!finished.resumable);
+    assert_eq!(finished.segments.len(), 1);
+    assert_eq!(
+        std::fs::read(finished.directory.join(finished.filename)).unwrap(),
+        payload(1)
+    );
+    manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn unknown_size_stream_is_not_truncated() {
+    let server = server().await;
+    let (_temp, manager, job) = setup(&server, "/chunked", |_| {}).await;
+    let finished = terminal(&manager, &job.id).await;
+    assert_eq!(finished.status, Status::Completed, "{:?}", finished.error);
+    assert_eq!(finished.total, None);
+    assert_eq!(finished.downloaded as usize, payload(1).len());
+    assert_eq!(
+        std::fs::read(finished.directory.join(finished.filename)).unwrap(),
+        payload(1)
+    );
+    manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn durable_pause_reopens_and_continues_from_checkpoint() {
+    let server = server().await;
+    let (temp, manager, job) = setup(&server, "/slow", |s| s.connections = 1).await;
+    wait_for(&manager, &job.id, |j| j.downloaded > 0).await;
+    manager.pause(&job.id).await.unwrap();
+    let paused = wait_for(&manager, &job.id, |j| j.status == Status::Paused).await;
+    assert!(paused.downloaded > 0 && paused.downloaded < paused.total.unwrap());
+    manager.shutdown().await;
+    drop(manager);
+    let manager = Manager::open(&temp.path().join("data")).unwrap();
+    assert_eq!(manager.get(&job.id).await.unwrap().status, Status::Paused);
+    manager.resume(&job.id).await.unwrap();
+    manager.start();
+    let finished = terminal(&manager, &job.id).await;
+    assert_eq!(finished.status, Status::Completed, "{:?}", finished.error);
+    assert_eq!(
+        std::fs::read(finished.directory.join(finished.filename)).unwrap(),
+        payload(1)
+    );
+    assert!(server
+        .ranges
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|offset| *offset > 0 && *offset < 1024 * 1024));
+    manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn changed_etag_discards_old_bytes() {
+    let server = server().await;
+    let (_temp, manager, job) = setup(&server, "/slow", |s| s.connections = 1).await;
+    wait_for(&manager, &job.id, |j| j.downloaded > 0).await;
+    manager.pause(&job.id).await.unwrap();
+    wait_for(&manager, &job.id, |j| j.status == Status::Paused).await;
+    server.version.store(2, Ordering::SeqCst);
+    manager.resume(&job.id).await.unwrap();
+    let finished = terminal(&manager, &job.id).await;
+    assert_eq!(finished.status, Status::Completed, "{:?}", finished.error);
+    assert_eq!(
+        std::fs::read(finished.directory.join(finished.filename)).unwrap(),
+        payload(2)
+    );
+    manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn incorrect_content_range_fails_without_publishing() {
+    let server = server().await;
+    let (_temp, manager, job) = setup(&server, "/bad-range", |_| {}).await;
+    let finished = terminal(&manager, &job.id).await;
+    assert_eq!(finished.status, Status::Failed);
+    assert!(!finished.directory.join(finished.filename).exists());
+    manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn checksum_mismatch_does_not_publish_a_file() {
+    let server = server().await;
+    let temp = TempDir::new().unwrap();
+    let manager = Manager::open(&temp.path().join("data")).unwrap();
+    let job = manager
+        .add(AddRequest {
+            url: format!("{}/file", server.base),
+            directory: Some(temp.path().join("files")),
+            expected_sha256: Some("0".repeat(64)),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    manager.start();
+    let finished = terminal(&manager, &job.id).await;
+    assert_eq!(finished.status, Status::Failed);
+    assert!(finished.error.unwrap().contains("SHA-256 mismatch"));
+    assert!(!finished.directory.join(finished.filename).exists());
+    manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn atomic_publication_never_overwrites_an_existing_file() {
+    let server = server().await;
+    let (_temp, manager, job) = setup(&server, "/slow", |_| {}).await;
+    std::fs::create_dir_all(&job.directory).unwrap();
+    std::fs::write(job.directory.join(&job.filename), b"keep me").unwrap();
+    let finished = terminal(&manager, &job.id).await;
+    assert_eq!(finished.status, Status::Failed);
+    assert_eq!(
+        std::fs::read(job.directory.join(job.filename)).unwrap(),
+        b"keep me"
+    );
+    manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn rate_limited_response_is_retried() {
+    let server = server().await;
+    let (_temp, manager, job) = setup(&server, "/retry", |_| {}).await;
+    assert_eq!(terminal(&manager, &job.id).await.status, Status::Completed);
+    manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn scheduled_job_waits_and_duplicate_jobs_are_rejected() {
+    let server = server().await;
+    let temp = TempDir::new().unwrap();
+    let manager = Manager::open(&temp.path().join("data")).unwrap();
+    let request = AddRequest {
+        url: format!("{}/file", server.base),
+        directory: Some(temp.path().join("files")),
+        start_at: Some(rava_core::now() + 2),
+        ..Default::default()
+    };
+    let job = manager.add(request.clone()).await.unwrap();
+    assert!(manager.add(request).await.is_err());
+    assert!(Manager::open(&temp.path().join("data")).is_err());
+    manager.start();
+    assert_eq!(
+        manager.get(&job.id).await.unwrap().status,
+        Status::Scheduled
+    );
+    assert_eq!(terminal(&manager, &job.id).await.status, Status::Completed);
+    manager.shutdown().await;
+}
+
+#[test]
+fn untrusted_inputs_and_range_parsing_are_bounded() {
+    use rava_core::{
+        safe_filename,
+        transfer::{parse_content_range, plan_segments},
+        validate_url,
+    };
+    assert!(validate_url("file:///etc/passwd").is_err());
+    assert!(validate_url("https://user:secret@example.com").is_err());
+    assert!(!safe_filename("../../CON.txt").contains('/'));
+    assert_ne!(safe_filename("CON.txt"), "CON.txt");
+    assert!(safe_filename(&"ف".repeat(200)).len() <= 180);
+    assert_eq!(parse_content_range("bytes 1-4/10"), Some((1, 4, 10)));
+    assert_eq!(parse_content_range("bytes 1-10/10"), None);
+    let plan = plan_segments(Some(1u64 << 40), true, 16);
+    assert!(plan.len() <= 128);
+    for pair in plan.windows(2) {
+        assert_eq!(pair[0].end.unwrap() + 1, pair[1].start);
+    }
+    assert_eq!(plan.last().unwrap().end, Some((1u64 << 40) - 1));
+}
+
+#[tokio::test]
+async fn empty_file_with_416_probe_is_valid() {
+    let server = server().await;
+    let (_temp, manager, job) = setup(&server, "/empty", |_| {}).await;
+    let finished = terminal(&manager, &job.id).await;
+    assert_eq!(finished.status, Status::Completed, "{:?}", finished.error);
+    assert_eq!(
+        std::fs::metadata(finished.directory.join(finished.filename))
+            .unwrap()
+            .len(),
+        0
+    );
+    manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn startup_reconciles_a_crash_after_publication() {
+    let server = server().await;
+    let (temp, manager, job) = setup(&server, "/file", |_| {}).await;
+    let mut finished = terminal(&manager, &job.id).await;
+    assert_eq!(finished.status, Status::Completed);
+    manager.shutdown().await;
+    drop(manager);
+    // Simulate the filesystem commit having happened immediately before the
+    // process stopped, while SQLite still contains the publication intent.
+    finished.status = Status::Downloading;
+    Store::open(&temp.path().join("data"))
+        .unwrap()
+        .save(&finished)
+        .unwrap();
+    let reopened = Manager::open(&temp.path().join("data")).unwrap();
+    assert_eq!(
+        reopened.get(&job.id).await.unwrap().status,
+        Status::Completed
+    );
+    reopened.shutdown().await;
+}

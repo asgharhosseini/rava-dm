@@ -11,11 +11,13 @@
     "tauri": "node scripts/with-toolchain.mjs tauri",
     "cargo": "node scripts/with-toolchain.mjs cargo",
     "desktop": "node scripts/with-toolchain.mjs tauri dev",
-    "desktop:build": "node scripts/with-toolchain.mjs tauri build",
+    "desktop:build": "node scripts/with-toolchain.mjs tauri build --config src-tauri/tauri.bundle.conf.json",
     "extension:build": "node scripts/build-extension.mjs",
     "test": "vitest run src && node --test extensions/tests/*.test.mjs",
     "test:native": "node --test tests/native-host.test.mjs",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "release:package": "node scripts/with-toolchain.mjs node scripts/package-release.mjs",
+    "format": "prettier --write src scripts tests extensions/shared extensions/tests *.json *.ts *.md docs .github"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.0.0",
@@ -32,6 +34,8 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "fflate": "0.8.4",
+    "prettier": "3.10.3",
     "typescript": "~5.7.3",
     "vite": "^6.1.0",
     "vitest": "^3.0.0"

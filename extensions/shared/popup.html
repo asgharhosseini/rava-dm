@@ -1,12 +1,64 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rava Connect</title><link rel="stylesheet" href="popup.css"></head><body>
-  <header><img src="icon48.png" alt="" width="32" height="32"><div><strong>rava<span>CONNECT</span></strong></div><span id="status">Not checked</span></header>
-  <p class="intro">Your browser. Your downloads. Together.</p>
-  <button id="ping" class="secondary">Check connection</button>
-  <form id="add-form"><label for="url">Download link</label><input id="url" type="url" placeholder="https://example.com/file.zip" required><button type="submit">Send to Rava</button></form>
-  <label class="capture"><input id="capture" type="checkbox"><span>Automatically capture new downloads<small>HTTP/HTTPS only. Off by default.</small></span></label>
-  <section><button id="discover" class="secondary">Find links & direct media on this page</button><div class="selection-actions" id="selection-actions" hidden><button type="button" id="select-all">Select all</button><button type="button" id="select-none">Clear</button></div><div id="links"></div><button id="send-selected" hidden>Send selected links</button></section>
-  <p id="message" role="status">Open the desktop app to process queued downloads.</p>
-  <footer><a href="https://github.com/asgharhosseini" target="_blank" rel="noopener noreferrer">GitHub</a><a href="https://donofa.ir/asgharhosseiniv" target="_blank" rel="noopener noreferrer">Support Rava ↗</a></footer>
-  <script src="popup.js" type="module"></script>
-</body></html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Rava Connect</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <img src="icon48.png" alt="" width="32" height="32" />
+      <div>
+        <strong>rava<span>CONNECT</span></strong>
+      </div>
+      <span id="status">Not checked</span>
+    </header>
+    <p class="intro">Your browser. Your downloads. Together.</p>
+    <button id="ping" class="secondary">Check connection</button>
+    <form id="add-form">
+      <label for="url">Download link</label
+      ><input
+        id="url"
+        type="url"
+        placeholder="https://example.com/file.zip"
+        required
+      /><button type="submit">Send to Rava</button>
+    </form>
+    <label class="capture"
+      ><input id="capture" type="checkbox" /><span
+        >Automatically capture new downloads<small
+          >HTTP/HTTPS only. Off by default.</small
+        ></span
+      ></label
+    >
+    <section>
+      <button id="discover" class="secondary">
+        Find links & direct media on this page
+      </button>
+      <div class="selection-actions" id="selection-actions" hidden>
+        <button type="button" id="select-all">Select all</button
+        ><button type="button" id="select-none">Clear</button>
+      </div>
+      <div id="links"></div>
+      <button id="send-selected" hidden>Send selected links</button>
+    </section>
+    <p id="message" role="status">
+      Open the desktop app to process queued downloads.
+    </p>
+    <footer>
+      <a
+        href="https://github.com/asgharhosseini"
+        target="_blank"
+        rel="noopener noreferrer"
+        >GitHub</a
+      ><a
+        href="https://donofa.ir/asgharhosseiniv"
+        target="_blank"
+        rel="noopener noreferrer"
+        >Support Rava ↗</a
+      >
+    </footer>
+    <script src="popup.js" type="module"></script>
+  </body>
+</html>
