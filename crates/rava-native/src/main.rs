@@ -4,6 +4,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::io::{self, Read, Write};
 
+mod register;
+
 const MAX_MESSAGE: usize = 64 * 1024;
 
 #[derive(Deserialize)]
@@ -43,11 +45,14 @@ fn dispatch(store: &Store, value: Value) -> Result<Value> {
 
 fn main() -> Result<()> {
     let root = data_directory()?;
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|s| s == "--register") {
+        return register::run(&args, &root);
+    }
     let config: Config = serde_json::from_slice(
         &std::fs::read(root.join("native-host.json"))
             .context("Register the Rava native host first")?,
     )?;
-    let args: Vec<String> = std::env::args().skip(1).collect();
     // Chromium supplies the origin first; Firefox supplies its extension ID after the manifest path.
     if !args.iter().any(|arg| config.allowed_origins.contains(arg)) {
         bail!("Browser extension origin is not allowed");

@@ -2949,6 +2949,7 @@ dependencies = [
  "rava-core",
  "serde",
  "serde_json",
+ "winreg",
 ]
 
 [[package]]
