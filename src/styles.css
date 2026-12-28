@@ -11,8 +11,8 @@
   --surface: #fff;
   --sidebar: #f2f4f4;
   --text: #26322f;
-  --muted: #747e7b;
-  --faint: #a1aaa6;
+  --muted: #5e6f65;
+  --faint: #69786f;
   --border: #e3e8e5;
   --green: #167b60;
   --green-hover: #11654f;
@@ -223,7 +223,7 @@ p {
   border-radius: 4px;
 }
 .nav-count.subtle {
-  color: #8f9b94;
+  color: var(--muted);
   font-weight: 400;
 }
 .nav-arrow {
@@ -275,7 +275,7 @@ p {
 }
 .sidebar-footer .mono {
   margin-inline-start: 4px;
-  color: #8f9a94;
+  color: var(--muted);
 }
 .sidebar-footer button {
   font-size: 10px;
@@ -534,7 +534,7 @@ h1 {
   font-size: 9px;
   padding: 2px 4px;
   line-height: 12px;
-  color: #8a9590;
+  color: var(--muted);
   border-radius: 4px;
   background: var(--sidebar);
   min-width: 15px;
@@ -605,7 +605,7 @@ h1 {
 }
 .download-table th {
   text-align: start;
-  color: #85918a;
+  color: var(--muted);
   font-size: 8px;
   font-weight: 550;
   letter-spacing: 0.8px;
@@ -712,7 +712,7 @@ h1 {
 .file-description > span {
   display: flex;
   align-items: center;
-  color: #8b958f;
+  color: var(--muted);
   font-size: 9px;
   margin-top: 5px;
   overflow: hidden;
@@ -735,7 +735,7 @@ h1 {
 .speed-cell small {
   display: block;
   font-size: 9px;
-  color: #9aa39d;
+  color: var(--muted);
   margin-top: 6px;
   min-height: 11px;
 }
@@ -748,7 +748,7 @@ h1 {
   margin-bottom: 9px;
 }
 .status-label {
-  color: #8d978f;
+  color: var(--muted);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -766,7 +766,7 @@ h1 {
 }
 .progress-value {
   font-size: 9px;
-  color: #8d978f;
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 .progress-track {
@@ -816,7 +816,7 @@ h1 {
   justify-content: space-between;
   padding: 14px 20px;
   font-size: 9px;
-  color: #8d9891;
+  color: var(--muted);
   background: #fdfefd;
 }
 .list-footer > span:last-child {
@@ -919,7 +919,7 @@ h1 {
   color: #91a298;
 }
 .activity-header > span {
-  color: #97a097;
+  color: var(--muted);
   font-size: 9px;
   display: flex;
   align-items: center;
@@ -957,7 +957,7 @@ h1 {
 .chart-baseline {
   position: absolute;
   font-size: 8px;
-  color: #a6afa7;
+  color: var(--muted);
   inset-inline-start: -13px;
   bottom: 10px;
 }
@@ -967,7 +967,7 @@ h1 {
   justify-content: space-between;
   margin-top: 23px;
   font-size: 9px;
-  color: #9aa39e;
+  color: var(--muted);
 }
 .footer-separator {
   margin: 0 7px;
@@ -2390,4 +2390,12 @@ body {
 :root {
   color: var(--text);
   background: var(--bg);
+}
+.confirmation-body {
+  padding: 20px 25px 0;
+}
+.confirmation-body > p {
+  font-size: 12px;
+  line-height: 1.9;
+  color: var(--muted);
 }

@@ -2,9 +2,9 @@ import { test, expect, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 
 const screenshotDir = "docs/qa";
-async function mockEngine(page: Page, populated = true) {
+async function mockEngine(page: Page, populated = true, delay = 0) {
   await page.addInitScript(
-    ({ populated }) => {
+    ({ populated, delay }) => {
       const settings = {
         download_dir: "C:\\Downloads\\Rava",
         max_downloads: 3,
@@ -68,8 +68,13 @@ async function mockEngine(page: Page, populated = true) {
           ]
         : [];
       let unavailable = false;
+      let firstSnapshot = true;
       const invoke = async (command: string, args: Record<string, unknown>) => {
         if (command === "snapshot") {
+          if (firstSnapshot && delay) {
+            await new Promise((resolve) => setTimeout(resolve, delay));
+            firstSnapshot = false;
+          }
           if (unavailable) throw "Engine unavailable (test fixture)";
           return { downloads, settings, version: "0.1.0" };
         }
@@ -113,13 +118,74 @@ async function mockEngine(page: Page, populated = true) {
         configurable: true,
       });
     },
-    { populated },
+    { populated, delay },
   );
 }
 
 test.beforeAll(async () => {
   await mkdir(screenshotDir, { recursive: true });
 });
+
+test("loading shows a stable connection state and recovers to empty", async ({
+  page,
+}) => {
+  await mockEngine(page, false, 1500);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(page.locator('.empty-state[aria-busy="true"]')).toBeVisible();
+  await page.screenshot({
+    path: `${screenshotDir}/loading-fixture-1365.png`,
+    fullPage: true,
+  });
+  await expect(
+    page.getByText("Engine connected", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Your next download starts here." }),
+  ).toBeVisible();
+});
+
+async function checkContrast(page: Page) {
+  const failures = await page.evaluate(() => {
+    function luminance(value: string) {
+      const rgb = value
+        .match(/[\d.]+/g)!
+        .slice(0, 3)
+        .map(Number)
+        .map((c) => {
+          const n = c / 255;
+          return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+        });
+      return rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+    }
+    const pairs = [
+      [".file-description strong", ".download-panel"],
+      [".file-description > span", ".download-panel"],
+      [".stat-label", ".stats-strip"],
+      [".status-label", ".download-panel"],
+      [".engine-indicator", ".topbar"],
+      [".nav-item:not(.selected)", ".sidebar"],
+      [".nav-label", ".sidebar"],
+      [".page-subtitle", "body"],
+    ];
+    const failures: string[] = [];
+    for (const [selector, surface] of pairs) {
+      const background = luminance(
+        getComputedStyle(document.querySelector(surface)!).backgroundColor,
+      );
+      for (const element of document.querySelectorAll(selector)) {
+        if (!(element as HTMLElement).getClientRects().length) continue;
+        const foreground = luminance(getComputedStyle(element).color);
+        const ratio =
+          (Math.max(foreground, background) + 0.05) /
+          (Math.min(foreground, background) + 0.05);
+        if (ratio < 4.5) failures.push(`${selector}: ${ratio.toFixed(2)}`);
+      }
+    }
+    return failures;
+  });
+  expect(failures).toEqual([]);
+}
 
 test("browser preview is honest, modal is keyboard accessible, and desktop is required", async ({
   page,
@@ -223,6 +289,7 @@ test("Persian, theme preferences, narrow layouts, and long filenames", async ({
   await expect(
     page.getByText("Engine connected", { exact: true }),
   ).toBeVisible();
+  await checkContrast(page);
   await page.setViewportSize({ width: 820, height: 720 });
   await expect
     .poll(() =>
@@ -242,6 +309,7 @@ test("Persian, theme preferences, narrow layouts, and long filenames", async ({
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.getByRole("button", { name: "Rava", exact: true }).click();
+  await checkContrast(page);
   await page.screenshot({
     path: `${screenshotDir}/persian-dark-fixture-820.png`,
     fullPage: true,

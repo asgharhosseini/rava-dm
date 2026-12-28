@@ -1,0 +1,55 @@
+{
+  "contract": "docs/design-contract.md: native download workspace, independently designed; generated fixture screenshots are UI evidence only; real native Windows smoke evidence is separately labeled.",
+  "targetViewports": ["1365x900", "820x720", "390x844"],
+  "accessibility": {
+    "status": "pass",
+    "evidence": "Playwright exercised dialog focus wrap, Escape and focus restoration; visible input/action labels; critical primary and secondary text pairs met 4.5:1 contrast in light and dark. Reduced-motion mode exercised in loading test. This is targeted verification, not a full accessibility certification."
+  },
+  "responsive": {
+    "status": "pass",
+    "evidence": "Rendered desktop and narrow Persian RTL views; 820x720 and 390x844 checks confirmed document width does not exceed the viewport, including long filenames."
+  },
+  "contentStates": {
+    "loading": {
+      "status": "pass",
+      "evidence": "Deferred snapshot shows stable aria-busy connection state and recovers to empty; loading-fixture-1365.png."
+    },
+    "empty": {
+      "status": "pass",
+      "evidence": "Browser preview empty workspace offers Add download; preview-empty-1365.png."
+    },
+    "error": {
+      "status": "pass",
+      "evidence": "Simulated unavailable engine retains prior rows and offers retry; engine-error-fixture.png."
+    },
+    "partial": {
+      "status": "pass",
+      "evidence": "One URL accepted and another rejected; only unsuccessful URL remains in dialog; partial-intake-fixture.png."
+    },
+    "success": {
+      "status": "pass",
+      "evidence": "Real release-mode Windows app completed two locally served transfers and native-host intake; disk bytes and SHA-256 verified; native-windows.png and native-windows-result.json."
+    },
+    "permission": {
+      "status": "pass",
+      "evidence": "Browser-only preview explains native engine requirement and refuses simulated desktop execution; preview-permission.png. File picker cancel path returns without changing the destination."
+    }
+  },
+  "renderedEvidence": [
+    {
+      "viewport": "1365x900",
+      "artifact": "workspace-fixture-1365.png",
+      "observation": "Desktop hierarchy, row actions, progress and labels reviewed with explicitly mocked interface fixtures."
+    },
+    {
+      "viewport": "820x720",
+      "artifact": "persian-dark-fixture-820.png",
+      "observation": "Dark Persian RTL workspace reviewed after contrast correction; no horizontal document overflow."
+    },
+    {
+      "viewport": "390x844",
+      "artifact": "persian-dark-fixture-390.png",
+      "observation": "Compact sidebar, wrapped toolbar and truncated long file names fit the narrow viewport; primary action remains available."
+    }
+  ]
+}

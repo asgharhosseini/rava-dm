@@ -1,0 +1,203 @@
+// Real Windows Tauri/WebView2 smoke test; no mocked invoke or progress data.
+import { chromium } from "@playwright/test";
+import { createServer } from "node:http";
+import { spawn } from "node:child_process";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+
+if (process.platform !== "win32")
+  throw new Error("This smoke harness targets WebView2 on Windows.");
+await mkdir(".local", { recursive: true });
+await mkdir("docs/qa", { recursive: true });
+const root = await mkdtemp(path.resolve(".local/native-desktop-"));
+const output = path.join(root, "downloads");
+const data = Buffer.alloc(3 * 1024 * 1024 + 17);
+for (let i = 0; i < data.length; i++) data[i] = i % 251;
+const expected = createHash("sha256").update(data).digest("hex");
+const server = createServer((request, response) => {
+  const range = request.headers.range?.match(/^bytes=(\d+)-(\d+)$/);
+  const start = range ? Number(range[1]) : 0;
+  const end = range ? Number(range[2]) : data.length - 1;
+  if (range)
+    response.writeHead(206, {
+      "Content-Range": `bytes ${start}-${end}/${data.length}`,
+      "Content-Length": end - start + 1,
+      ETag: '"native-fixture-v1"',
+    });
+  else
+    response.writeHead(200, {
+      "Content-Length": data.length,
+      ETag: '"native-fixture-v1"',
+    });
+  let offset = start;
+  const timer = setInterval(() => {
+    if (offset > end) {
+      clearInterval(timer);
+      response.end();
+      return;
+    }
+    const next = Math.min(end + 1, offset + 16384);
+    response.write(data.subarray(offset, next));
+    offset = next;
+  }, 8);
+  response.on("close", () => clearInterval(timer));
+});
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const url = `http://127.0.0.1:${server.address().port}`;
+const env = {
+  ...process.env,
+  RAVA_DATA_DIR: root,
+  WEBVIEW2_USER_DATA_FOLDER: path.join(root, "webview"),
+  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
+    "--remote-debugging-port=9223 --remote-debugging-address=127.0.0.1",
+};
+const app = spawn(path.resolve("target/release/rava.exe"), [], {
+  env,
+  windowsHide: true,
+  stdio: ["ignore", "pipe", "pipe"],
+});
+let stderr = "";
+app.stderr.on("data", (chunk) => {
+  stderr += chunk.toString();
+});
+let browser;
+try {
+  let ready = false;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    try {
+      if ((await fetch("http://127.0.0.1:9223/json/version")).ok) {
+        ready = true;
+        break;
+      }
+    } catch {
+      /* Wait for WebView2. */
+    }
+    if (app.exitCode !== null)
+      throw new Error(`Rava exited: ${app.exitCode}. ${stderr}`);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  assert.ok(ready, `WebView2 debug endpoint did not become ready. ${stderr}`);
+  browser = await chromium.connectOverCDP("http://127.0.0.1:9223");
+  const context = browser.contexts()[0];
+  let page;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    page = context.pages().find((p) => p.url().includes("tauri.localhost"));
+    if (page) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.ok(page, "No Tauri application page was found");
+  await page.waitForFunction(() => !!window.__TAURI_INTERNALS__);
+  const invoke = (command, args) =>
+    page.evaluate(
+      ({ command, args }) => window.__TAURI_INTERNALS__.invoke(command, args),
+      { command, args },
+    );
+  const initial = await invoke("snapshot");
+  assert.equal(initial.version, "0.1.0");
+  await invoke("save_settings", {
+    settings: {
+      ...initial.settings,
+      download_dir: output,
+      categorize: false,
+      language: "en",
+      theme: "light",
+      connections: 3,
+    },
+  });
+  await page.getByRole("button", { name: "New download", exact: true }).click();
+  await page
+    .getByLabel("Download links", { exact: true })
+    .fill(`${url}/native-transfer-fixture.bin`);
+  await page.getByRole("button", { name: "Add to downloads" }).click();
+  let snapshot;
+  async function waitComplete(count) {
+    for (let attempt = 0; attempt < 150; attempt++) {
+      snapshot = await invoke("snapshot");
+      if (
+        snapshot.downloads.filter((d) => d.status === "completed").length ===
+        count
+      )
+        return;
+      const failed = snapshot.downloads.find((d) => d.status === "failed");
+      if (failed) throw new Error(failed.error);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error("Native transfer timed out");
+  }
+  await waitComplete(1);
+  const origin = "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/";
+  await writeFile(
+    path.join(root, "native-host.json"),
+    JSON.stringify({ allowed_origins: [origin] }),
+  );
+  const host = spawn(path.resolve("target/release/rava-native.exe"), [origin], {
+    env,
+    windowsHide: true,
+  });
+  const messages = [];
+  host.stdout.on("data", (bytes) => messages.push(bytes));
+  const message = Buffer.from(
+    JSON.stringify({ type: "add", url: `${url}/browser-intake-fixture.bin` }),
+  );
+  const header = Buffer.alloc(4);
+  header.writeUInt32LE(message.length);
+  host.stdin.end(Buffer.concat([header, message]));
+  const code = await new Promise((resolve, reject) => {
+    host.on("error", reject);
+    host.on("close", resolve);
+  });
+  assert.equal(code, 0);
+  const response = JSON.parse(Buffer.concat(messages).subarray(4).toString());
+  assert.equal(response.ok, true);
+  await waitComplete(2);
+  for (const job of snapshot.downloads) {
+    assert.equal(job.sha256, expected);
+    assert.deepEqual(await readFile(path.join(output, job.filename)), data);
+  }
+  await page.waitForTimeout(1000);
+  await page.screenshot({ path: "docs/qa/native-windows.png", fullPage: true });
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByLabel("Language", { exact: true }).selectOption("fa");
+  await page.getByLabel("Theme", { exact: true }).selectOption("dark");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await page.waitForFunction(
+    () =>
+      document.documentElement.dir === "rtl" &&
+      document.documentElement.dataset.theme === "dark",
+  );
+  await page.getByRole("button", { name: "Rava", exact: true }).click();
+  await page.screenshot({
+    path: "docs/qa/native-windows-persian.png",
+    fullPage: true,
+  });
+  await writeFile(
+    "docs/qa/native-windows-result.json",
+    JSON.stringify(
+      {
+        platform: "Windows x64",
+        binary: "target/release/rava.exe",
+        mocked: false,
+        tests: [
+          "real Tauri IPC snapshot",
+          "UI intake downloads byte-exact HTTP range fixture",
+          "external native host ACK and live desktop intake",
+          "SHA-256 matches both completed fixtures",
+          "Persian RTL and dark theme persist through native settings",
+        ],
+        passed: true,
+      },
+      null,
+      2,
+    ),
+  );
+  console.log(
+    "PASS: native Windows app, byte-exact transfers, live native-host intake, persisted Persian/dark settings.",
+  );
+} finally {
+  if (browser) await browser.close().catch(() => {});
+  if (app.exitCode === null) app.kill();
+  server.closeAllConnections();
+  await new Promise((resolve) => server.close(resolve));
+}

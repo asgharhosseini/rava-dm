@@ -32,12 +32,14 @@ export function Modal({
   children,
   onClose,
   wide = false,
+  role = "dialog",
   t,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   wide?: boolean;
+  role?: "dialog" | "alertdialog";
   t: T;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -85,7 +87,7 @@ export function Modal({
       <div
         ref={ref}
         className={`modal ${wide ? "modal-wide" : ""}`}
-        role="dialog"
+        role={role}
         aria-modal="true"
         aria-labelledby="dialog-title"
       >

@@ -35,7 +35,7 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             args: --bundles nsis
-          - os: macos-latest
+          - os: macos-15-intel
             target: universal-apple-darwin
             args: --target universal-apple-darwin --bundles dmg,app
     runs-on: ${{ matrix.os }}

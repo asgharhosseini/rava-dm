@@ -5,6 +5,8 @@
 
 Rava is an independent, MIT-licensed desktop download manager built with Rust, Tokio, SQLite and Tauri 2. The interface supports English, Persian, RTL, and light/dark themes. This is an early development release, with implemented features and gaps documented explicitly.
 
+![Rava running on Windows with two completed, verified local test downloads](docs/qa/native-windows.png)
+
 ## Working features
 
 - HTTP/HTTPS transfers, parallel range work units, connection reuse and single-stream fallback.
@@ -30,9 +32,9 @@ npm run desktop
 
 ## Release status
 
-Windows compilation and local transfer tests are being validated in this workspace. macOS uses the shared Rust/Tauri source and requires a macOS build and runtime validation. Download links are only available once a release has completed successfully.
+Windows release compilation, real native UI transfers, native-host intake and SHA-256 integrity were verified locally. macOS uses the shared Rust/Tauri source and a universal build workflow; consult [GitHub Actions](https://github.com/asgharhosseini/rava-dm/actions) for completed platform results. Manual macOS installation/UI testing remains outstanding. Download links are available once a release is published.
 
-See the feature matrix and browser setup documentation added in subsequent development steps. This release does not claim full IDM feature parity. FTP, full-site mirroring, HLS/DASH processing, enterprise authentication, Safari's native bridge and signed automatic updates remain outside the current implementation.
+See the [feature matrix](docs/feature-matrix.md), [browser setup](docs/browser-extension.md), [architecture](docs/architecture.md), [CLI reference](docs/cli.md) and [verification record](docs/qa/README.md). This release does not claim full IDM feature parity. FTP, full-site mirroring, HLS/DASH processing, enterprise authentication, Safari's native bridge and signed automatic updates remain outside the current implementation.
 
 ## Support
 

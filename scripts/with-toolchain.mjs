@@ -12,13 +12,17 @@ if (!["cargo", "tauri", "node"].includes(tool))
 const env = { ...process.env };
 // Windows environment keys are case-insensitive, while a JS object is not.
 // Keep exactly one PATH key before prepending a local toolchain.
-const inheritedPath = Object.entries(env).find(([key]) => key.toLowerCase() === "path")?.[1] || "";
-for (const key of Object.keys(env)) { if (key.toLowerCase() === "path") delete env[key]; }
+const inheritedPath =
+  Object.entries(env).find(([key]) => key.toLowerCase() === "path")?.[1] || "";
+for (const key of Object.keys(env)) {
+  if (key.toLowerCase() === "path") delete env[key];
+}
 env.PATH = inheritedPath;
 const win = process.platform === "win32";
 const cargoHome = path.join(root, ".tools", "cargo");
 const cargoBin = path.join(cargoHome, "bin");
-if (existsSync(path.join(cargoBin, win ? "cargo.exe" : "cargo"))) {
+const localCargo = existsSync(path.join(cargoBin, win ? "cargo.exe" : "cargo"));
+if (localCargo) {
   env.CARGO_HOME = cargoHome;
   env.RUSTUP_HOME = path.join(root, ".tools", "rustup");
   env.PATH = cargoBin + path.delimiter + env.PATH;
@@ -69,7 +73,7 @@ if (win && existsSync(path.join(msvc, "VC", "Tools", "MSVC"))) {
 const command =
   tool !== "cargo"
     ? process.execPath
-    : env.CARGO_HOME
+    : localCargo
       ? path.join(cargoBin, win ? "cargo.exe" : "cargo")
       : "cargo";
 const toolArgs =

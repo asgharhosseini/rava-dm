@@ -44,6 +44,7 @@ import {
   AddDialog,
   DetailDialog,
   ExtensionsView,
+  Modal,
   SettingsView,
 } from "./components";
 import { api, isDesktop } from "./api";
@@ -113,6 +114,7 @@ export default function App() {
   const refresh = useCallback(() => setRefreshKey((n) => n + 1), []);
   const closeAdd = useCallback(() => setAddOpen(false), []);
   const closeDetail = useCallback(() => setDetailId(null), []);
+  const closeConfirm = useCallback(() => setConfirmId(null), []);
 
   useEffect(() => {
     if (!desktop) return;
@@ -831,7 +833,7 @@ export default function App() {
           </div>
         ) : view === "settings" ? (
           <SettingsView
-            key={`${data.settings.language}-${data.settings.theme}`}
+            key={JSON.stringify(data.settings)}
             settings={data.settings}
             t={t}
             onSave={async (settings) => {
@@ -868,14 +870,13 @@ export default function App() {
         />
       )}
       {confirmId && (
-        <div className="modal-backdrop">
-          <div
-            className="confirm-dialog"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="remove-title"
-          >
-            <h2 id="remove-title">{t("remove")}</h2>
+        <Modal
+          title={t("remove")}
+          role="alertdialog"
+          t={t}
+          onClose={closeConfirm}
+        >
+          <div className="confirmation-body">
             <p>{t("removeConfirm")}</p>
             <div className="modal-footer">
               <button
@@ -896,7 +897,7 @@ export default function App() {
               </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
       {notice && (
         <div
