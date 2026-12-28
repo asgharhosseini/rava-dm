@@ -5,7 +5,7 @@ An independent download manager with a Rust/Tokio engine, durable SQLite state, 
 ## Downloads
 
 - **Windows:** use the `*-setup.exe` installer, or extract the `windows-x64-portable.zip` and run `Rava.exe`.
-- **macOS:** open the universal `.dmg` and drag Rava to Applications. The `.app.zip` is an alternative archive. Both Intel and Apple Silicon binaries are included.
+- **macOS:** universal `.dmg` and `.app.zip` files are attached only after a macOS build succeeds. If neither appears below, the macOS build is still pending; see GitHub Actions. When available, open the DMG and drag Rava to Applications. Universal builds contain both Intel and Apple Silicon binaries.
 - **Browser extension:** extract `Rava-Connect-0.1.0.zip` and follow `SETUP.md`. No Node.js or Rust installation is needed for release users.
 - `SHA256SUMS-*.txt` contains checksums for the attached files.
 

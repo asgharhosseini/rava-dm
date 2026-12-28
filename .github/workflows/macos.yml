@@ -1,0 +1,51 @@
+name: Build macOS package
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to receive macOS assets
+        required: true
+        default: v0.1.0-alpha.1
+      runner:
+        description: Standard macOS runner pool
+        type: choice
+        options: [macos-26-intel, macos-15-intel, macos-26]
+        default: macos-26-intel
+permissions:
+  contents: write
+jobs:
+  macos:
+    runs-on: ${{ inputs.runner }}
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+      RAVA_RELEASE_TARGET: universal-apple-darwin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-universal-apple-darwin
+      - run: npm ci
+      - run: npm test
+      - run: npm run cargo -- test -p rava-core --locked
+      - run: npm run cargo -- build -p rava-native -p rava-cli --locked
+      - run: npm run test:native
+      - run: npm run extension:build
+      - run: npm run desktop:build -- --target universal-apple-darwin --bundles dmg,app
+        env:
+          APPLE_SIGNING_IDENTITY: '-'
+      - run: npm run release:package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rava-macos-universal
+          path: .local/release/*
+          include-hidden-files: true
+      - name: Attach verified build assets to existing release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$RELEASE_TAG" .local/release/* --clobber

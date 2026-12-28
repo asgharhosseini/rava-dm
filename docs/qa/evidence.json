@@ -32,7 +32,7 @@
     },
     "permission": {
       "status": "pass",
-      "evidence": "Browser-only preview explains native engine requirement and refuses simulated desktop execution; preview-permission.png. File picker cancel path returns without changing the destination."
+      "evidence": "Browser-only preview explains the native engine requirement and refuses desktop execution without that engine; preview-permission.png."
     }
   },
   "renderedEvidence": [
