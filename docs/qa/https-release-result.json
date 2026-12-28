@@ -1,0 +1,12 @@
+{
+  "passed": true,
+  "client": "Rava Rust CLI, release build",
+  "url": "https://github.com/asgharhosseini/rava-dm/releases/download/v0.1.0-alpha.1/Rava-0.1.0-windows-x64-portable.zip",
+  "downloaded_bytes": 9541219,
+  "range_supported": true,
+  "completed_segments": 9,
+  "sha256": "8c603745b72caac57f7da30f818940454526547e63ad34fcfe6f4549f0846250",
+  "expected_sha256_matched": true,
+  "public_portable_artifact_native_smoke_test_passed": true,
+  "scope": "One actual public HTTPS download plus native smoke tests; not a throughput or broad-site compatibility benchmark."
+}

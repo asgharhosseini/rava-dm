@@ -9,6 +9,9 @@ import { createHash } from "node:crypto";
 
 if (process.platform !== "win32")
   throw new Error("This smoke harness targets WebView2 on Windows.");
+const binaryDirectory = path.resolve(
+  process.env.RAVA_BIN_DIR || "target/release",
+);
 await mkdir(".local", { recursive: true });
 await mkdir("docs/qa", { recursive: true });
 const root = await mkdtemp(path.resolve(".local/native-desktop-"));
@@ -53,7 +56,7 @@ const env = {
   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
     "--remote-debugging-port=9223 --remote-debugging-address=127.0.0.1",
 };
-const app = spawn(path.resolve("target/release/rava.exe"), [], {
+const app = spawn(path.join(binaryDirectory, "rava.exe"), [], {
   env,
   windowsHide: true,
   stdio: ["ignore", "pipe", "pipe"],
@@ -132,7 +135,7 @@ try {
     path.join(root, "native-host.json"),
     JSON.stringify({ allowed_origins: [origin] }),
   );
-  const host = spawn(path.resolve("target/release/rava-native.exe"), [origin], {
+  const host = spawn(path.join(binaryDirectory, "rava-native.exe"), [origin], {
     env,
     windowsHide: true,
   });
@@ -177,7 +180,10 @@ try {
     JSON.stringify(
       {
         platform: "Windows x64",
-        binary: "target/release/rava.exe",
+        binary: path.relative(
+          process.cwd(),
+          path.join(binaryDirectory, "rava.exe"),
+        ),
         mocked: false,
         tests: [
           "real Tauri IPC snapshot",
