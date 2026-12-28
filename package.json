@@ -13,6 +13,7 @@
     "desktop": "node scripts/with-toolchain.mjs tauri dev",
     "desktop:build": "node scripts/with-toolchain.mjs tauri build --config src-tauri/tauri.bundle.conf.json",
     "extension:build": "node scripts/build-extension.mjs",
+    "extension:package:chrome": "npm run extension:build && node scripts/package-chrome-extension.mjs",
     "test": "vitest run src && node --test extensions/tests/*.test.mjs",
     "test:native": "node --test tests/native-host.test.mjs",
     "test:e2e": "playwright test",

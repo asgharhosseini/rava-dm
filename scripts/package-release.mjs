@@ -10,6 +10,9 @@ const host = execFileSync("rustc", ["-vV"], {
 }).match(/^host: (.+)$/m)?.[1];
 const target = process.env.RAVA_RELEASE_TARGET || host;
 const version = JSON.parse(await readFile("package.json", "utf8")).version;
+const extensionVersion = JSON.parse(
+  await readFile("extensions/identity.json", "utf8"),
+).version;
 const release = path.resolve(".local/release");
 // ZIP stores local DOS date fields. A fixed local date produces identical
 // extension archives on both CI platforms, including across time zones.
@@ -39,7 +42,7 @@ extensions["SETUP.md"] = new Uint8Array(
   await readFile("docs/browser-extension.md"),
 );
 await writeFile(
-  path.join(release, `Rava-Connect-${version}.zip`),
+  path.join(release, `Rava-Connect-${extensionVersion}.zip`),
   zipSync(extensions, zipOptions),
 );
 

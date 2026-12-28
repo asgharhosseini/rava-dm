@@ -3,10 +3,13 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const identity = JSON.parse(
+  await readFile(path.join(root, "extensions/identity.json"), "utf8"),
+);
 const common = {
   manifest_version: 3,
   name: "Rava Connect",
-  version: "0.1.0",
+  version: identity.version,
   description: "Send downloads and page links to Rava Download Manager.",
   homepage_url: "https://github.com/asgharhosseini",
   permissions: [
@@ -31,9 +34,10 @@ for (const browser of ["chromium", "firefox"]) {
     recursive: true,
   });
   const manifest = { ...common };
-  if (browser === "chromium")
+  if (browser === "chromium") {
     manifest.background = { service_worker: "background.js", type: "module" };
-  else {
+    manifest.key = identity.chromium.key;
+  } else {
     manifest.background = { scripts: ["background-firefox.js"] };
     manifest.browser_specific_settings = {
       gecko: {

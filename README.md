@@ -5,6 +5,8 @@
 
 Rava is an independent, MIT-licensed desktop download manager built with Rust, Tokio, SQLite and Tauri 2. The interface supports English, Persian, RTL, and light/dark themes. This is an early development release, with implemented features and gaps documented explicitly.
 
+**Chrome extension:** [download the standalone Rava Connect 0.1.1 ZIP](https://github.com/asgharhosseini/rava-dm/releases/download/rava-connect-v0.1.1/Rava-Connect-Chrome-0.1.1.zip), then follow the [setup guide](docs/browser-extension.md) or [راهنمای فارسی](docs/chrome-extension.fa.md).
+
 ![Rava running on Windows with two completed, verified local test downloads](docs/qa/native-windows.png)
 
 ## Working features
