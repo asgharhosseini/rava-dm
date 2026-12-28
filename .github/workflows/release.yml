@@ -1,0 +1,87 @@
+name: Build installers
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag
+        required: true
+        default: v0.1.0-alpha.1
+permissions:
+  contents: write
+env:
+  RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate release tag
+        run: node -e "if (!/^v\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?$/.test(process.env.RELEASE_TAG)) process.exit(1)"
+      - name: Prepare draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --draft --prerelease --title "Rava $RELEASE_TAG" --notes-file docs/release-notes.md
+          fi
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            args: --bundles nsis
+          - os: macos-latest
+            target: universal-apple-darwin
+            args: --target universal-apple-darwin --bundles dmg,app
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install universal macOS targets
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+      - run: npm ci
+      - run: npm test
+      - run: npm run cargo -- test -p rava-core --locked
+      - run: npm run cargo -- build -p rava-native -p rava-cli --locked
+      - run: npm run test:native
+      - run: npm run extension:build
+      - name: Build native installers
+        run: npm run desktop:build -- ${{ matrix.args }}
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+      - name: Package portable app, browser extensions and checksums
+        run: npm run release:package
+        env:
+          RAVA_RELEASE_TARGET: ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rava-${{ matrix.target }}
+          path: .local/release/*
+          include-hidden-files: true
+      - name: Upload release files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$RELEASE_TAG" .local/release/* --clobber
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish tested build artifacts as a prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false
