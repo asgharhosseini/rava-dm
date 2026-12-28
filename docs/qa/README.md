@@ -16,4 +16,4 @@ Locally completed checks:
 - Real native Windows smoke test described above.
 - npm production advisory check: no reported production vulnerabilities at the time of this run. This does not substitute for an independent audit.
 
-Mac compilation and core/native tests run in GitHub Actions, with the current status visible there. A macOS manual installation/UI test, browser-store signing, publisher signing/notarization, sustained real-world performance benchmarks and a >4 GiB transfer test are not claimed.
+The [Windows and universal macOS release build](https://github.com/asgharhosseini/rava-dm/actions/runs/52328919096) completed successfully. macOS core/native tests passed, both Intel and Apple Silicon binaries compiled, and the DMG/app archive were uploaded. A macOS manual installation/UI test, browser-store signing, publisher signing/notarization, sustained real-world performance benchmarks and a >4 GiB transfer test are not claimed.

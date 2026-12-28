@@ -84,4 +84,6 @@ jobs:
       - name: Publish tested build artifacts as a prerelease
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false
+        run: |
+          node scripts/finalize-release.mjs
+          gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false

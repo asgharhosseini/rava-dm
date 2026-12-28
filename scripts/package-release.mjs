@@ -11,10 +11,16 @@ const host = execFileSync("rustc", ["-vV"], {
 const target = process.env.RAVA_RELEASE_TARGET || host;
 const version = JSON.parse(await readFile("package.json", "utf8")).version;
 const release = path.resolve(".local/release");
+// ZIP stores local DOS date fields. A fixed local date produces identical
+// extension archives on both CI platforms, including across time zones.
+const zipOptions = { level: 6, mtime: new Date(2020, 0, 1, 0, 0, 0) };
 await mkdir(release, { recursive: true });
 async function collect(directory, prefix = "") {
   const files = {};
-  for (const item of await readdir(directory, { withFileTypes: true })) {
+  const entries = (await readdir(directory, { withFileTypes: true })).sort(
+    (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
+  );
+  for (const item of entries) {
     const name = prefix + item.name;
     if (item.isDirectory())
       Object.assign(
@@ -34,7 +40,7 @@ extensions["SETUP.md"] = new Uint8Array(
 );
 await writeFile(
   path.join(release, `Rava-Connect-${version}.zip`),
-  zipSync(extensions),
+  zipSync(extensions, zipOptions),
 );
 
 if (process.platform === "win32") {
@@ -52,7 +58,7 @@ if (process.platform === "win32") {
   };
   await writeFile(
     path.join(release, `Rava-${version}-windows-x64-portable.zip`),
-    zipSync(files, { level: 6 }),
+    zipSync(files, zipOptions),
   );
   const nsis = path.resolve("target/release/bundle/nsis");
   for (const file of await readdir(nsis))
