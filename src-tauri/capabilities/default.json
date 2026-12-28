@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main-capability",
+  "description": "The bundled Rava window may pick a download directory.",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:allow-open"]
+}

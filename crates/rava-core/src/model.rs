@@ -1,0 +1,268 @@
+use anyhow::{bail, Result};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+use url::Url;
+
+pub const GITHUB_URL: &str = "https://github.com/asgharhosseini";
+pub const DONATE_URL: &str = "https://donofa.ir/asgharhosseiniv";
+
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Queued,
+    Scheduled,
+    Downloading,
+    Pausing,
+    Paused,
+    Completed,
+    Failed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Segment {
+    pub index: usize,
+    pub start: u64,
+    pub end: Option<u64>,
+    pub downloaded: u64,
+    pub complete: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Download {
+    pub id: String,
+    pub url: String,
+    pub filename: String,
+    pub directory: PathBuf,
+    pub status: Status,
+    pub category: String,
+    pub queue: String,
+    pub created_at: u64,
+    pub start_at: Option<u64>,
+    pub total: Option<u64>,
+    pub downloaded: u64,
+    pub speed: u64,
+    pub connections: usize,
+    pub resumable: bool,
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
+    pub segments: Vec<Segment>,
+    pub error: Option<String>,
+    pub sha256: Option<String>,
+    pub expected_sha256: Option<String>,
+    pub referer: Option<String>,
+    pub user_agent: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub download_dir: PathBuf,
+    pub max_downloads: usize,
+    pub connections: usize,
+    pub speed_limit_kib: u64,
+    pub proxy: Option<String>,
+    pub categorize: bool,
+    pub theme: String,
+    pub language: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let directory = directories::UserDirs::new()
+            .map(|d| d.download_dir().unwrap_or(d.home_dir()).join("Rava"))
+            .unwrap_or_else(|| PathBuf::from("downloads"));
+        Self {
+            download_dir: directory,
+            max_downloads: 3,
+            connections: 8,
+            speed_limit_kib: 0,
+            proxy: None,
+            categorize: true,
+            theme: "system".into(),
+            language: "en".into(),
+        }
+    }
+}
+
+impl Settings {
+    pub fn validate(&self) -> Result<()> {
+        if !(1..=16).contains(&self.max_downloads) || !(1..=16).contains(&self.connections) {
+            bail!("Concurrency must be between 1 and 16");
+        }
+        if !self.download_dir.is_absolute() {
+            bail!("Choose an absolute download directory");
+        }
+        if !["system", "light", "dark"].contains(&self.theme.as_str()) {
+            bail!("Invalid theme");
+        }
+        if !["en", "fa"].contains(&self.language.as_str()) {
+            bail!("Invalid language");
+        }
+        if let Some(proxy) = self.proxy.as_ref().filter(|v| !v.is_empty()) {
+            let url = Url::parse(proxy)?;
+            if !["http", "https", "socks5", "socks5h"].contains(&url.scheme())
+                || url.host_str().is_none()
+            {
+                bail!("Use an HTTP, HTTPS or SOCKS5 proxy URL");
+            }
+            if !url.username().is_empty() || url.password().is_some() {
+                bail!("Proxy passwords are not stored in this release");
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AddRequest {
+    pub url: String,
+    pub filename: Option<String>,
+    pub directory: Option<PathBuf>,
+    pub queue: Option<String>,
+    pub start_at: Option<u64>,
+    pub paused: Option<bool>,
+    pub expected_sha256: Option<String>,
+    pub referer: Option<String>,
+    pub user_agent: Option<String>,
+}
+
+pub fn validate_url(value: &str) -> Result<Url> {
+    if value.len() > 16384 {
+        bail!("URL is too long");
+    }
+    let url =
+        Url::parse(value.trim()).map_err(|_| anyhow::anyhow!("Enter a valid HTTP or HTTPS URL"))?;
+    if !["http", "https"].contains(&url.scheme()) || url.host_str().is_none() {
+        bail!("Only HTTP and HTTPS downloads are available in this release");
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        bail!("URLs containing credentials are not accepted");
+    }
+    Ok(url)
+}
+
+pub fn safe_filename(value: &str) -> String {
+    let cleaned: String = value
+        .chars()
+        .map(|c| {
+            if c.is_control() || "<>:\"/\\|?*".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .take(180)
+        .collect();
+    let trimmed = cleaned.trim().trim_end_matches(['.', ' ']);
+    let stem = trimmed.split('.').next().unwrap_or("").to_uppercase();
+    if trimmed.is_empty()
+        || [
+            "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
+            "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        ]
+        .contains(&stem.as_str())
+    {
+        format!("download_{}", trimmed.replace('.', "_"))
+    } else {
+        trimmed.into()
+    }
+}
+
+pub fn category(filename: &str) -> &'static str {
+    let ext = filename.rsplit('.').next().unwrap_or("").to_lowercase();
+    match ext.as_str() {
+        "mp4" | "mkv" | "webm" | "mov" | "avi" => "Video",
+        "mp3" | "flac" | "wav" | "ogg" | "m4a" => "Audio",
+        "zip" | "7z" | "rar" | "gz" | "tar" | "xz" => "Archives",
+        "exe" | "msi" | "dmg" | "pkg" | "appimage" => "Applications",
+        "pdf" | "doc" | "docx" | "txt" | "epub" | "xlsx" => "Documents",
+        "png" | "jpg" | "jpeg" | "svg" | "webp" | "gif" => "Images",
+        _ => "Other",
+    }
+}
+
+pub fn make_download(request: AddRequest, settings: &Settings) -> Result<Download> {
+    let url = validate_url(&request.url)?;
+    if let Some(referer) = &request.referer {
+        validate_url(referer)?;
+    }
+    if request
+        .user_agent
+        .as_ref()
+        .is_some_and(|s| s.len() > 512 || s.contains(['\r', '\n']))
+    {
+        bail!("Invalid user agent");
+    }
+    if request
+        .expected_sha256
+        .as_ref()
+        .is_some_and(|h| h.len() != 64 || !h.chars().all(|c| c.is_ascii_hexdigit()))
+    {
+        bail!("SHA-256 must contain exactly 64 hexadecimal characters");
+    }
+    let name = request
+        .filename
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| {
+            url.path_segments()
+                .and_then(|mut s| s.next_back())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("download.bin")
+                .to_owned()
+        });
+    let filename = safe_filename(&name);
+    let category = category(&filename).to_string();
+    let directory = request.directory.unwrap_or_else(|| {
+        if settings.categorize {
+            settings.download_dir.join(&category)
+        } else {
+            settings.download_dir.clone()
+        }
+    });
+    if !directory.is_absolute() {
+        bail!("Download directory must be absolute");
+    }
+    let queue = request.queue.unwrap_or_else(|| "Main queue".into());
+    if queue.trim().is_empty() || queue.len() > 80 {
+        bail!("Queue name must contain 1–80 characters");
+    }
+    let status = if request.paused.unwrap_or(false) {
+        Status::Paused
+    } else if request.start_at.is_some_and(|time| time > now()) {
+        Status::Scheduled
+    } else {
+        Status::Queued
+    };
+    Ok(Download {
+        id: uuid::Uuid::new_v4().to_string(),
+        url: url.into(),
+        filename,
+        directory,
+        category,
+        queue,
+        created_at: now(),
+        start_at: request.start_at,
+        status,
+        total: None,
+        downloaded: 0,
+        speed: 0,
+        connections: 0,
+        resumable: false,
+        etag: None,
+        last_modified: None,
+        segments: Vec::new(),
+        error: None,
+        sha256: None,
+        expected_sha256: request.expected_sha256.map(|v| v.to_lowercase()),
+        referer: request.referer,
+        user_agent: request.user_agent,
+    })
+}

@@ -1,0 +1,16 @@
+/node_modules/
+/dist/
+/target/
+/.tools/
+/.local/
+/test-results/
+/playwright-report/
+/.env*
+!.env.example
+*.log
+*.db
+*.db-shm
+*.db-wal
+/.DS_Store
+/extensions/dist/
+/src-tauri/gen/

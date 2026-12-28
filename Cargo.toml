@@ -1,0 +1,23 @@
+[workspace]
+members = ["crates/rava-core", "crates/rava-cli", "crates/rava-native", "src-tauri"]
+default-members = ["crates/rava-core", "crates/rava-cli", "crates/rava-native"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Asghar Hosseini"]
+repository = "https://github.com/asgharhosseini/rava-dm"
+
+[workspace.dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+rava-core = { path = "crates/rava-core" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

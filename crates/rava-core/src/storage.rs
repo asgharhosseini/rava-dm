@@ -1,0 +1,139 @@
+use crate::{make_download, AddRequest, Download, Settings, Status};
+use anyhow::{bail, Context, Result};
+use rusqlite::{params, Connection};
+use std::{
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+
+pub fn data_directory() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("RAVA_DATA_DIR") {
+        return Ok(PathBuf::from(path));
+    }
+    directories::ProjectDirs::from("io", "asgharhosseini", "Rava")
+        .map(|p| p.data_local_dir().to_path_buf())
+        .context("Cannot find the app data directory")
+}
+
+pub struct Store {
+    connection: Mutex<Connection>,
+    pub root: PathBuf,
+}
+
+impl Store {
+    pub fn open(root: &Path) -> Result<Self> {
+        std::fs::create_dir_all(root)?;
+        let connection = Connection::open(root.join("rava.db"))?;
+        connection.busy_timeout(std::time::Duration::from_secs(10))?;
+        connection.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
+            CREATE TABLE IF NOT EXISTS downloads (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
+            PRAGMA user_version=1;")?;
+        Ok(Self {
+            connection: Mutex::new(connection),
+            root: root.to_path_buf(),
+        })
+    }
+
+    pub fn list(&self) -> Result<Vec<Download>> {
+        let conn = self
+            .connection
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Storage lock failed"))?;
+        let mut stmt = conn.prepare("SELECT payload FROM downloads ORDER BY rowid")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+    }
+
+    pub fn save(&self, job: &Download) -> Result<()> {
+        let conn = self
+            .connection
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Storage lock failed"))?;
+        conn.execute("INSERT INTO downloads(id,payload) VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
+            params![job.id, serde_json::to_string(job)?])?;
+        Ok(())
+    }
+
+    pub fn delete(&self, id: &str) -> Result<()> {
+        self.connection
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Storage lock failed"))?
+            .execute("DELETE FROM downloads WHERE id=?1", [id])?;
+        Ok(())
+    }
+
+    pub fn settings(&self) -> Result<Settings> {
+        let conn = self
+            .connection
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Storage lock failed"))?;
+        let mut stmt = conn.prepare("SELECT payload FROM settings WHERE id=1")?;
+        let mut rows = stmt.query([])?;
+        match rows.next()? {
+            Some(row) => Ok(serde_json::from_str(&row.get::<_, String>(0)?)?),
+            None => Ok(Settings::default()),
+        }
+    }
+
+    pub fn save_settings(&self, settings: &Settings) -> Result<()> {
+        settings.validate()?;
+        self.connection.lock().map_err(|_| anyhow::anyhow!("Storage lock failed"))?
+            .execute("INSERT INTO settings(id,payload) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
+                [serde_json::to_string(settings)?])?;
+        Ok(())
+    }
+
+    /// Durable intake shared by the CLI and the native messaging host.
+    pub fn enqueue(&self, request: AddRequest) -> Result<Download> {
+        let mut job = make_download(request, &self.settings()?)?;
+        let conn = self
+            .connection
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Storage lock failed"))?;
+        let tx = conn.unchecked_transaction()?;
+        let mut stmt = tx.prepare("SELECT payload FROM downloads")?;
+        let existing: Vec<Download> = stmt
+            .query_map([], |r| r.get::<_, String>(0))?
+            .map(|v| Ok(serde_json::from_str(&v?)?))
+            .collect::<Result<_>>()?;
+        drop(stmt);
+        if existing.iter().any(|d| {
+            d.url == job.url && d.directory == job.directory && d.status != Status::Completed
+        }) {
+            bail!("This URL is already in your downloads");
+        }
+        let original = job.filename.clone();
+        let path = Path::new(&original);
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("download");
+        let suffix = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .map(|s| format!(".{s}"))
+            .unwrap_or_default();
+        for n in 0..10000 {
+            if n > 0 {
+                job.filename = format!("{stem} ({n}){suffix}");
+            }
+            if !job.directory.join(&job.filename).exists()
+                && !existing
+                    .iter()
+                    .any(|d| d.directory == job.directory && d.filename == job.filename)
+            {
+                break;
+            }
+            if n == 9999 {
+                bail!("Cannot find an available filename");
+            }
+        }
+        tx.execute(
+            "INSERT INTO downloads(id,payload) VALUES(?1,?2)",
+            params![job.id, serde_json::to_string(&job)?],
+        )?;
+        tx.commit()?;
+        Ok(job)
+    }
+}
