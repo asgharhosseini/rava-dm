@@ -5,7 +5,7 @@
 
 Rava is an independent, MIT-licensed desktop download manager built with Rust, Tokio, SQLite and Tauri 2. The interface supports English, Persian, RTL, and light/dark themes. This is an early development release, with implemented features and gaps documented explicitly.
 
-**Chrome extension:** [download Rava Connect 0.4.0](https://github.com/asgharhosseini/rava-dm/releases/download/v0.4.0/Rava-Connect-Chrome-0.4.0.zip), then follow the [setup guide](docs/browser-extension.md) or [راهنمای فارسی](docs/chrome-extension.fa.md).
+**Chrome extension:** [download Rava Connect 0.4.1](https://github.com/asgharhosseini/rava-dm/releases/download/rava-connect-v0.4.1/Rava-Connect-Chrome-0.4.1.zip), then follow the [setup guide](docs/browser-extension.md) or [راهنمای فارسی](docs/chrome-extension.fa.md).
 
 ![Rava running on Windows with two completed, verified local test downloads](docs/qa/native-windows.png)
 
@@ -49,3 +49,5 @@ Created by [Asghar Hosseini](https://github.com/asgharhosseini). Donations: [don
 [MIT](LICENSE). Third-party libraries retain their own licenses. Rava is not affiliated with Internet Download Manager or Tonec.
 
 Version 0.4.0 adds observed HTTP 206 / Blob-player sources, clear HLS/DASH and audio/video merging through separately installed FFmpeg. Streaming restarts after pause and has no rate/connection limits. Universal YouTube/LinkedIn support is not promised; see [compatibility](docs/browser-extension.md).
+
+0.4.1 repairs stale content scripts in open SPA tabs: opening the extension panel reattaches video buttons without navigating or fetching media, and recent recognized resource timings can restore sources lost during an update. A full Ctrl+Shift+R reload also removes an invalidated old script.

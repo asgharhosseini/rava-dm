@@ -1,7 +1,17 @@
 (() => {
-  if (globalThis.__ravaVideoInstalled) return;
-  globalThis.__ravaVideoInstalled = true;
   const api = globalThis.browser ?? globalThis.chrome;
+  const build = api.runtime.getManifest().version;
+  globalThis.__ravaVideoCleanup?.();
+  globalThis.__ravaVideoInstalled = build;
+  const instance = crypto.randomUUID();
+  for (const style of document.querySelectorAll(
+    "style[data-rava-session-style]",
+  ))
+    style.remove();
+  const legacyStyle = document.createElement("style");
+  legacyStyle.setAttribute("data-rava-session-style", "");
+  legacyStyle.textContent = `[data-rava-video]:not([data-rava-instance="${instance}"]){display:none!important}`;
+  document.documentElement.append(legacyStyle);
   const entries = new Map();
   let scheduled = 0;
   let stopped = false;
@@ -31,6 +41,8 @@
     if (entries.has(video) || entries.size >= 32) return;
     const host = document.createElement("div");
     host.setAttribute("data-rava-video", "");
+    host.setAttribute("data-rava-version", build);
+    host.setAttribute("data-rava-instance", instance);
     host.style.cssText =
       "all:initial;position:fixed;z-index:2147483647;display:none;pointer-events:none;";
     const shadow = host.attachShadow({ mode: "open" });
@@ -99,7 +111,17 @@
       select.replaceChildren();
       audio.replaceChildren();
       try {
-        const result = await request({ type: "media-sources" });
+        const hints = performance
+          .getEntriesByType("resource")
+          .filter((e) =>
+            /googlevideo\.com\/|\.(mp4|webm|m4a|m3u8|mpd)(\?|$)/i.test(e.name),
+          )
+          .slice(-64)
+          .map((e) => ({
+            url: e.name,
+            observed_at: performance.timeOrigin + e.startTime,
+          }));
+        const result = await request({ type: "media-sources", hints });
         if (result.disabled) {
           panel.hidden = true;
           return;
@@ -246,6 +268,7 @@
   async function start() {
     try {
       if ((await request({ type: "media-sources" })).disabled) return;
+      if (stopped) return;
     } catch {
       return;
     }
@@ -258,7 +281,7 @@
     document.addEventListener("fullscreenchange", schedule);
     schedule();
   }
-  addEventListener("pagehide", () => {
+  const onHide = () => {
     stopped = true;
     cancelAnimationFrame(scheduled);
     mutations.disconnect();
@@ -268,13 +291,21 @@
     removeEventListener("resize", schedule);
     document.removeEventListener("fullscreenchange", schedule);
     for (const [video, entry] of entries) remove(video, entry);
-  });
-  addEventListener("pageshow", (event) => {
+  };
+  const onShow = (event) => {
     if (event.persisted) {
       stopped = false;
       scheduled = 0;
       void start();
     }
-  });
+  };
+  addEventListener("pagehide", onHide);
+  addEventListener("pageshow", onShow);
+  globalThis.__ravaVideoCleanup = () => {
+    onHide();
+    removeEventListener("pagehide", onHide);
+    removeEventListener("pageshow", onShow);
+    legacyStyle.remove();
+  };
   void start();
 })();

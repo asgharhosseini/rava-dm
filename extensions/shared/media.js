@@ -79,3 +79,45 @@ export function availableSources(records, documentId = "", time = Date.now()) {
       (!documentId || !s.documentId || s.documentId === documentId),
   );
 }
+
+export function mediaHint(hint, documentId = "", time = Date.now()) {
+  if (
+    !hint ||
+    typeof hint.url !== "string" ||
+    !Number.isFinite(hint.observed_at) ||
+    hint.observed_at > time + 30000 ||
+    time - hint.observed_at > 20 * 60 * 1000
+  )
+    return null;
+  try {
+    const url = new URL(hint.url);
+    const google =
+      url.hostname === "googlevideo.com" ||
+      url.hostname.endsWith(".googlevideo.com");
+    const mime = google ? url.searchParams.get("mime") || "" : "";
+    const ext = url.pathname.toLowerCase();
+    const type =
+      mime ||
+      (ext.endsWith(".m3u8")
+        ? "application/vnd.apple.mpegurl"
+        : ext.endsWith(".mpd")
+          ? "application/dash+xml"
+          : ext.endsWith(".webm")
+            ? "video/webm"
+            : ext.endsWith(".mp4")
+              ? "video/mp4"
+              : ext.endsWith(".m4a")
+                ? "audio/mp4"
+                : "");
+    const source = mediaSource({
+      url: hint.url,
+      statusCode: 200,
+      method: "GET",
+      documentId,
+      responseHeaders: [{ name: "Content-Type", value: type }],
+    });
+    return source ? { ...source, observed_at: hint.observed_at } : null;
+  } catch {
+    return null;
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "extensionVersion": "0.4.1",
+  "browser": "isolated real Chromium",
+  "native": "mocked explicitly; actual media transfer in Rust integration",
+  "media": "locally generated silent WebM only",
+  "checks": [
+    "Actual HTTP 206 sources found behind Blob playback with two players; HLS MIME recognized without a file extension",
+    "Selected video and audio are sent together as one native review request, with no silent immediate download",
+    "Observed media survives an actual extension service-worker restart via bounded session storage",
+    "A simulated legacy boolean/invalidated overlay plus an actual worker restart is repaired by opening the toolbar panel: live script reinjection hides stale overlays and restores resource-timing sources without navigation",
+    "Navigation clears prior page media, avoiding stale video selection"
+  ],
+  "passed": true
+}

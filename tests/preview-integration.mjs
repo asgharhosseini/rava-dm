@@ -464,7 +464,7 @@ try {
   assert.equal(result.pending.length, 0);
   report.passed = true;
   await writeFile(
-    `docs/qa/preview-integration-result-${appVersion}.json`,
+    `docs/qa/preview-integration-result-${report.extensionVersion}.json`,
     JSON.stringify(report, null, 2) + "\n",
   );
   console.log(JSON.stringify(report, null, 2));

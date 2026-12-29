@@ -6,7 +6,7 @@
 
 Download the browser extension ZIP from [Rava releases](https://github.com/asgharhosseini/rava-dm/releases). Install Rava itself first. Node.js and Rust are only needed by developers, not by release users.
 
-**Chrome-only package:** [Rava Connect Chrome 0.4.0](https://github.com/asgharhosseini/rava-dm/releases/download/v0.4.0/Rava-Connect-Chrome-0.4.0.zip). Its `manifest.json` is at the ZIP root; select that extracted directory directly. [راهنمای فارسی نصب کروم](chrome-extension.fa.md).
+**Chrome-only package:** [Rava Connect Chrome 0.4.1](https://github.com/asgharhosseini/rava-dm/releases/download/rava-connect-v0.4.1/Rava-Connect-Chrome-0.4.1.zip). Its `manifest.json` is at the ZIP root; select that extracted directory directly. [راهنمای فارسی نصب کروم](chrome-extension.fa.md).
 
 The Chrome package has the stable ID `pflndnpfhbbcdhpfedfhcflboddfpojp`, maintained by a public manifest key. The key is not a private signing credential. The older combined 0.1.0 package used a path-derived ID; do not assume it has the same ID.
 
@@ -71,3 +71,5 @@ Load `extensions/dist/chromium` or `extensions/dist/firefox/manifest.json`. Regi
 ## Remove integration
 
 Remove the extension in your browser. The native host cannot be contacted by that extension after removal. Manifests use the name `io.github.asgharhosseini.rava`; Windows registrations are under the current user's `Software/<browser vendor>/NativeMessagingHosts` registry path. macOS manifests are in the browser's `NativeMessagingHosts` directory under `~/Library/Application Support`. Retained download history is intentionally not deleted by uninstalling the desktop app.
+
+0.4.1 repairs stale content scripts in open SPA tabs: opening the extension panel reattaches video buttons without navigating or fetching media, and recent recognized resource timings can restore sources lost during an update. A full Ctrl+Shift+R reload also removes an invalidated old script.

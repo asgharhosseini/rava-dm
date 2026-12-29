@@ -1,11 +1,32 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mediaSource, availableSources } from "../shared/media.js";
+import { mediaSource, mediaHint, availableSources } from "../shared/media.js";
 const response = (url, type, statusCode = 200) => ({
   url,
   statusCode,
   method: "GET",
   responseHeaders: [{ name: "Content-Type", value: type }],
+});
+
+test("resource timing restores only recent recognized HTTP media hints", () => {
+  const sample = {
+    url: "https://r1.googlevideo.com/videoplayback?mime=audio%2Fmp4&id=clip",
+    observed_at: 1000,
+  };
+  assert.equal(mediaHint(sample, "frame", 2000).kind, "audio");
+  assert.equal(mediaHint(sample, "frame", 2000).documentId, "frame");
+  assert.equal(
+    mediaHint({ ...sample, url: "https://cdn.example/video.m3u8" }, "", 2000)
+      .kind,
+    "hls",
+  );
+  for (const url of [
+    "https://cdn.example/tracker",
+    "blob:https://example.com/abc",
+    "file:///private/movie.mp4",
+  ])
+    assert.equal(mediaHint({ ...sample, url }, "", 2000), null);
+  assert.equal(mediaHint(sample, "", 2000000), null);
 });
 
 test("ordinary byte-range video responses and extensionless files are detected", () => {

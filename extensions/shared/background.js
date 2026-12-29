@@ -1,6 +1,6 @@
 import { HOST, validUrl, normalizeLinks } from "./protocol.js";
 import { excluded, captureDownload, awaitReview } from "./capture.js";
-import { mediaSource, availableSources } from "./media.js";
+import { mediaSource, mediaHint, availableSources } from "./media.js";
 
 const browserApi = globalThis.browser ?? globalThis.chrome;
 const inFlight = new Set();
@@ -154,6 +154,34 @@ async function pageLinks(tabId) {
   );
 }
 
+async function reattachVideos() {
+  const { videoButtons = true, excludedSites = [] } =
+    await browserApi.storage.local.get(["videoButtons", "excludedSites"]);
+  if (videoButtons) {
+    const tabs = await browserApi.tabs.query({});
+    const outcomes = await Promise.allSettled(
+      tabs
+        .filter(
+          (tab) =>
+            tab.id !== undefined &&
+            !tab.incognito &&
+            validUrl(tab.url) &&
+            !excluded(tab.url, excludedSites),
+        )
+        .map((tab) =>
+          browserApi.scripting.executeScript({
+            target: { tabId: tab.id, allFrames: true },
+            files: ["video.js"],
+          }),
+        ),
+    );
+    return {
+      attached: outcomes.filter((r) => r.status === "fulfilled").length,
+    };
+  }
+  return { attached: 0 };
+}
+
 browserApi.runtime.onInstalled.addListener(async () => {
   browserApi.alarms.create("rava-review-recovery", { periodInMinutes: 0.5 });
   const state = await browserApi.storage.local.get("capture");
@@ -171,6 +199,7 @@ browserApi.runtime.onInstalled.addListener(async () => {
     title: "Choose page links in Rava",
     contexts: ["page"],
   });
+  await reattachVideos();
 });
 
 browserApi.contextMenus.onClicked.addListener(async (info, tab) => {
@@ -218,6 +247,25 @@ browserApi.runtime.onMessage.addListener((message, sender, respond) => {
         await Promise.allSettled([...pendingMedia]);
         await mediaOperations.catch(() => {});
         await mediaReady;
+        if (Array.isArray(message.hints)) {
+          const hints = message.hints
+            .slice(-64)
+            .map((h) => mediaHint(h, sender.documentId))
+            .filter((s) => s && !excluded(s.url, excludedSites));
+          if (hints.length)
+            await updateMedia(() => {
+              const frames = media.get(sender.tab.id) || new Map();
+              const sources = availableSources(
+                frames.get(sender.frameId) || [],
+                sender.documentId,
+              );
+              for (const hint of hints)
+                if (!sources.some((s) => s.url === hint.url))
+                  sources.push(hint);
+              frames.set(sender.frameId, sources.slice(-32));
+              media.set(sender.tab.id, frames);
+            });
+        }
         return {
           ok: true,
           sources: availableSources(
@@ -289,6 +337,8 @@ browserApi.runtime.onMessage.addListener((message, sender, respond) => {
       throw new Error("Unknown video command.");
     }
     switch (message?.type) {
+      case "reattach-videos":
+        return { ok: true, ...(await reattachVideos()) };
       case "ping":
         return native({ type: "ping" });
       case "add":

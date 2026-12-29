@@ -130,3 +130,7 @@ $("send-selected").addEventListener("click", () =>
     if (!remaining.length) renderLinks([]);
   }),
 );
+
+// An extension update invalidates scripts in open SPA tabs. Rebind the UI
+// without navigation or fetching media when the toolbar panel is opened.
+void request({ type: "reattach-videos" }).catch(() => {});

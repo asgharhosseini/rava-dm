@@ -21,3 +21,5 @@ This supports observed clear HTTP sources, not every YouTube/LinkedIn player. SA
 This remains a prerelease with Tauri updater signatures. Windows Authenticode and Apple notarization are not supplied. macOS is ad-hoc signed; manual macOS installation/UI testing remains outstanding.
 
 [Source](https://github.com/asgharhosseini/rava-dm) · [Support Rava](https://donofa.ir/asgharhosseiniv)
+
+Recommended extension patch: [Rava Connect 0.4.1](https://github.com/asgharhosseini/rava-dm/releases/download/rava-connect-v0.4.1/Rava-Connect-Chrome-0.4.1.zip), which reconnects stale video buttons in existing SPA tabs when its panel is opened and restores recent recognized page-resource sources without fetching media. The desktop remains 0.4.0.
