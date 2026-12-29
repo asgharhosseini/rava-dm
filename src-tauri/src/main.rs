@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod updater;
 
 use rava_core::{AddRequest, Download, Manager, Settings};
 use serde::Serialize;
@@ -137,6 +138,8 @@ fn main() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updater::Updates::default())
         .setup(|app| {
             let engine = Manager::open(&rava_core::data_directory()?)?;
             let engine_task = engine.clone();
@@ -186,7 +189,10 @@ fn main() {
             save_settings,
             open_folder,
             open_external,
-            register_browser_host
+            register_browser_host,
+            updater::check_update,
+            updater::install_update,
+            updater::cancel_update
         ])
         .build(tauri::generate_context!());
     match result {

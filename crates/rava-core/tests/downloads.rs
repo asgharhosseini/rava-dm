@@ -300,6 +300,26 @@ async fn changed_etag_discards_old_bytes() {
 }
 
 #[tokio::test]
+async fn update_suspension_saves_checkpoints_and_recovers_after_cancel() {
+    let server = server().await;
+    let (_temp, manager, job) = setup(&server, "/slow", |s| s.connections = 1).await;
+    wait_for(&manager, &job.id, |j| j.downloaded > 0).await;
+    manager.prepare_update().await.unwrap();
+    assert_eq!(manager.get(&job.id).await.unwrap().status, Status::Paused);
+    manager.resume(&job.id).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(650)).await;
+    assert_eq!(manager.get(&job.id).await.unwrap().status, Status::Queued);
+    manager.cancel_update();
+    let finished = terminal(&manager, &job.id).await;
+    assert_eq!(finished.status, Status::Completed);
+    assert_eq!(
+        std::fs::read(finished.directory.join(finished.filename)).unwrap(),
+        payload(1)
+    );
+    manager.shutdown().await;
+}
+
+#[tokio::test]
 async fn incorrect_content_range_fails_without_publishing() {
     let server = server().await;
     let (_temp, manager, job) = setup(&server, "/bad-range", |_| {}).await;

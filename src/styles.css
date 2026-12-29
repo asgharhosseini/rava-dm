@@ -28,6 +28,64 @@
 }
 * {
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--faint) transparent;
+}
+html {
+  scrollbar-gutter: stable;
+  color-scheme: light;
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] {
+    color-scheme: dark;
+  }
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--faint);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: 20px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--muted);
+}
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+.sidebar-content,
+.modal {
+  scrollbar-gutter: stable;
+}
+.update-box {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+}
+.update-box pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 220px;
+  overflow-y: auto;
+  font: inherit;
+  line-height: 1.8;
+  margin: 0;
+}
+.update-box progress {
+  width: 100%;
+  accent-color: var(--green);
+}
+.update-action {
+  margin: 12px 0;
 }
 body {
   margin: 0;

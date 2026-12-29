@@ -1,7 +1,16 @@
 use crate::{transfer, AddRequest, Download, Settings, Status, Store};
 use anyhow::{bail, Context, Result};
 use fs2::FileExt;
-use std::{collections::HashMap, fs::File, path::Path, sync::Arc, time::Instant};
+use std::{
+    collections::HashMap,
+    fs::File,
+    path::Path,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Instant,
+};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
@@ -15,6 +24,7 @@ pub struct Manager {
     pub(crate) store: Arc<Store>,
     inner: Mutex<Inner>,
     stop: CancellationToken,
+    suspended: AtomicBool,
     _lease: File,
 }
 
@@ -51,6 +61,7 @@ impl Manager {
                 samples: HashMap::new(),
             }),
             stop: CancellationToken::new(),
+            suspended: AtomicBool::new(false),
             _lease: lease,
         }))
     }
@@ -75,6 +86,9 @@ impl Manager {
     async fn tick(self: &Arc<Self>) -> Result<()> {
         let settings = self.store.settings()?;
         let mut state = self.inner.lock().await;
+        if self.suspended.load(Ordering::SeqCst) {
+            return Ok(());
+        }
         for job in self.store.list()? {
             if !state.jobs.iter().any(|d| d.id == job.id) {
                 state.jobs.push(job);
@@ -294,6 +308,29 @@ impl Manager {
             }
         }
         Ok(())
+    }
+
+    /// Stop scheduling and wait for every active transfer to flush its checkpoint.
+    pub async fn prepare_update(&self) -> Result<()> {
+        self.suspended.store(true, Ordering::SeqCst);
+        {
+            let state = self.inner.lock().await;
+            for token in state.active.values() {
+                token.cancel();
+            }
+        }
+        for _ in 0..400 {
+            if self.inner.lock().await.active.is_empty() {
+                return Ok(());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        self.cancel_update();
+        bail!("Downloads are still saving. Try the update again shortly.")
+    }
+
+    pub fn cancel_update(&self) {
+        self.suspended.store(false, Ordering::SeqCst);
     }
 
     pub async fn shutdown(&self) {

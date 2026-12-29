@@ -37,6 +37,21 @@
   },
   "renderedEvidence": [
     {
+      "viewport": "820x720",
+      "artifact": "scrollbar-dark-rtl.png",
+      "observation": "0.2.0 themed thin scrollbars, stable gutter, scrollable sidebar and document width checked in light LTR, dark RTL and system-dark RTL."
+    },
+    {
+      "viewport": "820x720",
+      "artifact": "update-dialog-fixture.png",
+      "observation": "Mocked updater metadata: old/new versions, notes, Later and Update and restart. Official verifier and real native engine are tested separately."
+    },
+    {
+      "viewport": "1100x900",
+      "artifact": "extension-video-native.png",
+      "observation": "Real extension in an isolated Chromium profile queued a locally generated silent video through the installed native host. No external media or personal tabs used."
+    },
+    {
       "viewport": "1365x900",
       "artifact": "workspace-fixture-1365.png",
       "observation": "Desktop hierarchy, row actions, progress and labels reviewed with explicitly mocked interface fixtures."

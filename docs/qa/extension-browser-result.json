@@ -1,0 +1,16 @@
+{
+  "profile": "isolated; no personal Chrome data",
+  "media": "locally generated silent WebM",
+  "checks": [
+    "Real native messaging ping",
+    "Direct silent video queued through real native host",
+    "Real automatic capture queues one job and cancels browser after native ACK",
+    "Injected native failure resumes real browser transfer",
+    "Excluded host remains a browser download",
+    "Dynamic/multiple player attachment and cleanup",
+    "Fullscreen container overlay",
+    "Permitted iframe video overlay"
+  ],
+  "nativeVersion": "Connected · 0.1.0",
+  "status": "pass"
+}

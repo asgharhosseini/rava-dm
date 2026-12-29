@@ -1,8 +1,42 @@
 import { HOST, validUrl, normalizeLinks } from "./protocol.js";
+import { excluded, captureDownload } from "./capture.js";
 
 const browserApi = globalThis.browser ?? globalThis.chrome;
 const inFlight = new Set();
 const defaultState = { capture: false };
+const media = new Map();
+
+browserApi.tabs.onRemoved.addListener((tabId) => media.delete(tabId));
+browserApi.tabs.onUpdated.addListener((tabId, change) => {
+  if (change.status === "loading") media.delete(tabId);
+});
+// Response metadata only: no bodies, cookies, credentials or browsing log.
+browserApi.webRequest.onHeadersReceived.addListener(
+  (details) => {
+    if (details.tabId < 0 || details.incognito || !validUrl(details.url))
+      return;
+    const type =
+      details.responseHeaders?.find(
+        (h) => h.name.toLowerCase() === "content-type",
+      )?.value || "";
+    const path = new URL(details.url).pathname;
+    if (
+      !/^video\/(mp4|webm|ogg|quicktime)(;|$)/i.test(type) ||
+      /\.(m4s|ts)$/i.test(path)
+    )
+      return;
+    const frames = media.get(details.tabId) || new Map();
+    const sources = frames.get(details.frameId) || new Set();
+    sources.add(details.url);
+    if (sources.size > 24) sources.delete(sources.values().next().value);
+    frames.set(details.frameId, sources);
+    if (frames.size > 32) frames.delete(frames.keys().next().value);
+    media.set(details.tabId, frames);
+    if (media.size > 100) media.delete(media.keys().next().value);
+  },
+  { urls: ["http://*/*", "https://*/*"] },
+  ["responseHeaders"],
+);
 
 async function native(message) {
   const result = await browserApi.runtime.sendNativeMessage(HOST, message);
@@ -92,11 +126,30 @@ browserApi.contextMenus.onClicked.addListener(async (info, tab) => {
 });
 
 browserApi.runtime.onMessage.addListener((message, sender, respond) => {
-  // Only the extension's own popup can ask the native host to act.
   const expected = browserApi.runtime.getURL("popup.html");
-  if (sender.id !== browserApi.runtime.id || sender.url !== expected)
-    return false;
+  const popup = sender.url === expected;
+  const content =
+    sender.tab?.id !== undefined &&
+    !sender.tab.incognito &&
+    validUrl(sender.url);
+  if (sender.id !== browserApi.runtime.id || (!popup && !content)) return false;
   const handle = async () => {
+    if (content) {
+      const { excludedSites = [], videoButtons = true } =
+        await browserApi.storage.local.get(["excludedSites", "videoButtons"]);
+      if (!videoButtons || excluded(sender.url, excludedSites))
+        return { ok: true, disabled: true, sources: [] };
+      if (message?.type === "media-sources")
+        return {
+          ok: true,
+          sources: [
+            ...(media.get(sender.tab.id)?.get(sender.frameId)?.values() || []),
+          ],
+        };
+      if (message?.type === "video-add")
+        return add(message.url, { referer: sender.url });
+      throw new Error("Unknown video command.");
+    }
     switch (message?.type) {
       case "ping":
         return native({ type: "ping" });
@@ -130,13 +183,21 @@ browserApi.downloads.onCreated.addListener(async (item) => {
     inFlight.has(item.id)
   )
     return;
-  const { capture } = await browserApi.storage.local.get("capture");
-  if (!capture) return;
+  const { capture, excludedSites = [] } = await browserApi.storage.local.get([
+    "capture",
+    "excludedSites",
+  ]);
+  if (
+    !capture ||
+    excluded(item.referrer || item.finalUrl || item.url, excludedSites) ||
+    excluded(item.finalUrl || item.url, excludedSites)
+  )
+    return;
   inFlight.add(item.id);
   try {
-    // Cancel the browser only after durable acceptance by the native host.
-    await add(item.finalUrl || item.url, { referer: item.referrer });
-    await browserApi.downloads.cancel(item.id);
+    await captureDownload(browserApi.downloads, item, (current) =>
+      add(current.finalUrl || current.url, { referer: current.referrer }),
+    );
   } catch (error) {
     await browserApi.storage.local.set({
       lastResult: `Browser download retained: ${String(error.message || error)}`,

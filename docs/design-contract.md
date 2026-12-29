@@ -7,3 +7,5 @@ Direction: quiet utility, warm off-white workspace, forest green actions, compac
 Target viewports: 1365x900, 820x720 and browser preview at 390x844. Desktop minimum: 760x580. Persian uses RTL and mixed-direction file paths remain LTR. All actions require keyboard access, visible focus, labels, reduced-motion support and sufficient text contrast.
 
 States: loading shows connection progress; empty offers Add download; error retains available data with retry; partial batch acceptance retains only unsuccessful URLs; success shows actual engine state; permission/preview explains that a native engine is required. Native directory selection has a cancel path. Modal focus is trapped and restored.
+
+0.2.0: scrollbars use the existing muted palette, rounded thumbs and transparent tracks with stable gutters. Verify light/dark/system in RTL and LTR. Updater dialog exposes versions, plain-text notes, Later, progress and cancellation before install; engine checkpoints must finish before launching the installer. Video overlays use an isolated shadow root, stay at the upper right, and report unsupported streams without invented download success.

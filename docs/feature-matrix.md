@@ -30,10 +30,10 @@ IDM reference sources: [features](https://www.internetdownloadmanager.com/featur
 | Custom columns / sorting / skins | Not implemented | Stable responsive table, fixed columns |
 | ZIP preview | Not implemented | Archives download normally |
 | Site Grabber / full-site mirror | Not implemented | Extension can collect current-page direct links only |
-| Direct media links | Partial | Current-page video/audio source links; no guaranteed player coverage |
+| Direct media links | Partial | Video buttons on direct files, dynamic players and permitted frames; no guaranteed player coverage |
 | HLS / DASH / live stream processing | Not implemented | No stream merging, conversion or DRM support |
 | Browser handoff | Implemented | Native Messaging ACK follows SQLite commit; protocol tests |
-| Browser automatic capture | Implemented, opt-in | New non-private HTTP(S) downloads only; browser cancels only after ACK |
+| Browser automatic capture | Implemented, opt-in | Pause/search/ACK/cancel; failure resumes browser; excluded sites and private-download exclusion |
 | Browser live integration verification | Limited | Native host framing/intake tested; manual extension installation still needed |
 | Chrome / Edge | Packaged | Chromium MV3 package; current-user native registration |
 | Firefox | Packaged | MV3 background script, fixed ID; unsigned temporary installation |
@@ -49,7 +49,7 @@ IDM reference sources: [features](https://www.internetdownloadmanager.com/featur
 | Tray / Menu Bar | Implemented | Close hides window, tray menu reopens or exits; native Windows smoke test recorded separately |
 | CLI | Implemented | Add/list/settings can share live intake; engine/control commands need exclusive ownership |
 | Installer / portable archive | Build pipeline | NSIS on Windows; universal DMG/app archive on macOS; inspect release assets for completed outputs |
-| Automatic update | Not implemented | Release downloads only; no unsigned updater channel |
+| Automatic update | Implemented | Official Tauri signatures bound to version, dedicated app feed, progress/cancel, checkpoint pause and restart; see docs/updates.md |
 | App plugin API | Not implemented | Crate boundaries support future development; no extension execution surface exposed |
 | GitHub and donation links | Implemented | Owner's exact profile and Donofa URL in UI, README and FUNDING.yml |
 

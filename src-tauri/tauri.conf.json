@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Rava",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "io.github.asgharhosseini.rava",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -10,10 +10,17 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{
-      "label": "main", "title": "Rava — Download Manager", "width": 1220, "height": 820,
-      "minWidth": 760, "minHeight": 580, "center": true
-    }],
+    "windows": [
+      {
+        "label": "main",
+        "title": "Rava — Download Manager",
+        "width": 1220,
+        "height": 820,
+        "minWidth": 760,
+        "minHeight": 580,
+        "center": true
+      }
+    ],
     "security": {
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost data:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'none'"
     }
@@ -24,8 +31,37 @@
     "shortDescription": "A calm, capable download manager",
     "category": "Utility",
     "copyright": "Copyright © 2026 Asghar Hosseini",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
-    "windows": { "nsis": { "displayLanguageSelector": true, "languages": ["English", "Farsi"] } },
-    "macOS": { "minimumSystemVersion": "11.0" }
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "displayLanguageSelector": true,
+        "languages": [
+          "English",
+          "Farsi"
+        ]
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "requireSignedVersion": true,
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM3RjE4QTE4NzFDMDFFRjcKUldUM0hzQnhHSXJ4eDlJQnlCR003aTZBT3dJaEtRaSt0NEFPSG9FeDBQbWNhcjBQNXVWU3dyT0sK",
+      "endpoints": [
+        "https://github.com/asgharhosseini/rava-dm/releases/download/rava-updates/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

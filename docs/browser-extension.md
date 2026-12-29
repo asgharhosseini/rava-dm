@@ -2,7 +2,7 @@
 
 Download the browser extension ZIP from [Rava releases](https://github.com/asgharhosseini/rava-dm/releases). Install Rava itself first. Node.js and Rust are only needed by developers, not by release users.
 
-**Chrome-only package:** [Rava Connect Chrome 0.1.1](https://github.com/asgharhosseini/rava-dm/releases/download/rava-connect-v0.1.1/Rava-Connect-Chrome-0.1.1.zip). Its `manifest.json` is at the ZIP root; select that extracted directory directly. [راهنمای فارسی نصب کروم](chrome-extension.fa.md).
+**Chrome-only package:** [Rava Connect Chrome 0.2.0](https://github.com/asgharhosseini/rava-dm/releases/download/v0.2.0/Rava-Connect-Chrome-0.2.0.zip). Its `manifest.json` is at the ZIP root; select that extracted directory directly. [راهنمای فارسی نصب کروم](chrome-extension.fa.md).
 
 The Chrome package has the stable ID `pflndnpfhbbcdhpfedfhcflboddfpojp`, maintained by a public manifest key. The key is not a private signing credential. The older combined 0.1.0 package used a path-derived ID; do not assume it has the same ID.
 
@@ -45,9 +45,11 @@ Browser options: `chrome`, `edge`, `brave`, `chromium`, `opera`, `firefox`. Nons
 
 Native Messaging passes length-framed JSON over stdin/stdout to `rava-native`. Browser allowlists and a second app-side origin allowlist restrict the callers. The host validates URLs and message fields, commits a queued download to SQLite and only then acknowledges it. The desktop scheduler imports new entries every 300 ms.
 
-Automatic capture is off by default. When enabled, Rava cancels the browser download only after durable intake succeeds. Private-mode downloads and non-HTTP(S) URLs are not intercepted. A closed desktop app means queued transfers wait until you open it. Direct audio/video source links are discoverable; encrypted/adaptive stream processing is not included. Session cookies and POST requests are not forwarded in this alpha.
+Automatic capture is off by default. When enabled, Rava pauses a new browser transfer, confirms it is still incomplete, waits for durable native acceptance, then cancels it. A native failure resumes the browser transfer; a fast already-completed file is left alone. Private-mode downloads and non-HTTP(S) URLs are not intercepted. Excluded hostnames also exclude their subdomains. A closed desktop app means queued transfers wait until you open it. Session cookies and POST requests are not forwarded.
 
-Page discovery requires a user gesture and uses `activeTab`; it does not request blanket access to all browsing. Up to 100 links can be selected. A failed transfer to the native host leaves the browser download running.
+Page discovery requires a user gesture and uses `activeTab`; up to 100 links can be selected. Video buttons use HTTP/HTTPS content scripts in permitted frames. Read-only response metadata identifies progressive video sources; no bodies, cookies or browsing history are stored. Candidates are bounded in memory and cleared on navigation/tab closure. Direct sources are selectable; Blob/HLS/DASH and protected streams are unsupported and reported explicitly. Disable video buttons or exclude sites in the popup, then reload affected pages.
+
+For an existing unpacked installation, replace files in the same permanent folder and click **Reload** in `chrome://extensions`. Chrome may require approval for the added HTTP/HTTPS and webRequest permissions. This is a developer-mode distribution, not a Chrome Web Store release. The public manifest key keeps the extension ID stable across folders and updates.
 
 ## Development
 

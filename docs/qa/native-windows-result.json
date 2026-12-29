@@ -1,6 +1,6 @@
 {
   "platform": "Windows x64",
-  "binary": ".local\\hosted-windows\\rava.exe",
+  "binary": "target\\release\\rava.exe",
   "mocked": false,
   "tests": [
     "real Tauri IPC snapshot",

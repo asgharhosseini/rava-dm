@@ -12,6 +12,7 @@ export default defineConfig({
       ignored: [
         "**/target/**",
         "**/.tools/**",
+        "**/.local/**",
         "**/extensions/dist/**",
         "**/docs/qa/**",
         "**/test-results/**",

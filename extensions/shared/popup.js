@@ -1,3 +1,4 @@
+import { parseSites } from "./capture.js";
 const browserApi = globalThis.browser ?? globalThis.chrome;
 const $ = (id) => document.getElementById(id);
 const report = (text, error = false) => {
@@ -41,6 +42,26 @@ $("add-form").addEventListener("submit", (event) => {
   });
 });
 const state = await browserApi.storage.local.get(["capture", "lastResult"]);
+const preferences = await browserApi.storage.local.get([
+  "videoButtons",
+  "excludedSites",
+]);
+$("video-buttons").checked = preferences.videoButtons !== false;
+$("excluded-sites").value = (preferences.excludedSites || []).join("\n");
+$("video-buttons").addEventListener("change", async () => {
+  await browserApi.storage.local.set({
+    videoButtons: $("video-buttons").checked,
+  });
+  report("Saved. Reload web pages to apply video button preferences.");
+});
+$("save-sites").addEventListener("click", () =>
+  busy($("save-sites"), async () => {
+    await browserApi.storage.local.set({
+      excludedSites: parseSites($("excluded-sites").value),
+    });
+    report("Exclusions saved. Reload web pages to apply.");
+  }),
+);
 $("capture").checked = state.capture === true;
 if (state.lastResult) report(state.lastResult);
 $("capture").addEventListener("change", () =>

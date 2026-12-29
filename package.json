@@ -1,6 +1,6 @@
 {
   "name": "rava-dm",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -17,6 +17,7 @@
     "test": "vitest run src && node --test extensions/tests/*.test.mjs",
     "test:native": "node --test tests/native-host.test.mjs",
     "test:e2e": "playwright test",
+    "test:extension": "node tests/extension-browser.mjs",
     "release:package": "node scripts/with-toolchain.mjs node scripts/package-release.mjs",
     "format": "prettier --write src scripts tests extensions/shared extensions/tests *.json *.ts *.md docs .github"
   },

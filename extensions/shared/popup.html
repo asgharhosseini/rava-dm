@@ -33,6 +33,20 @@
       ></label
     >
     <section>
+      <label class="capture"
+        ><input id="video-buttons" type="checkbox" /><span
+          >Show download button on videos<small
+            >Direct files. No DRM, HLS or DASH.</small
+          ></span
+        ></label
+      >
+      <label for="excluded-sites">Excluded sites (one hostname per line)</label>
+      <textarea
+        id="excluded-sites"
+        rows="2"
+        placeholder="example.com"
+      ></textarea>
+      <button id="save-sites" class="secondary">Save exclusions</button>
       <button id="discover" class="secondary">
         Find links & direct media on this page
       </button>

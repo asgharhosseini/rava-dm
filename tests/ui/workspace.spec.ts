@@ -82,6 +82,13 @@ async function mockEngine(page: Page, populated = true, delay = 0) {
           Object.assign(settings, args.settings);
           return;
         }
+        if (command === "check_update")
+          return {
+            version: "0.2.1",
+            currentVersion: "0.2.0",
+            notes:
+              "Signed application update (UI fixture)\nDownload checkpoint preservation.",
+          };
         if (command === "add_download") {
           const request = args.request as Record<string, unknown>;
           if (String(request.url).includes("duplicate"))
@@ -367,4 +374,55 @@ test("offline retains available downloads and offers recovery", async ({
     path: `${screenshotDir}/engine-error-fixture.png`,
     fullPage: true,
   });
+});
+
+test("update dialog and themed workspace scrollbars", async ({ page }) => {
+  await mockEngine(page);
+  await page.setViewportSize({ width: 820, height: 720 });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Check for updates", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toContainText("0.2.0 → 0.2.1");
+  await expect(page.getByRole("dialog")).toContainText(
+    "Download checkpoint preservation",
+  );
+  await page.screenshot({
+    path: `${screenshotDir}/update-dialog-fixture.png`,
+    animations: "disabled",
+  });
+  await page.getByRole("button", { name: "Later", exact: true }).click();
+  for (const [theme, direction] of [
+    ["light", "ltr"],
+    ["dark", "rtl"],
+    ["system", "rtl"],
+  ]) {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.evaluate(
+      ({ theme, direction }) => {
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.dir = direction;
+      },
+      { theme, direction },
+    );
+    const scroll = page.locator(".sidebar-content");
+    await expect(scroll).toHaveCSS("scrollbar-width", "thin");
+    const state = await scroll.evaluate((el) => {
+      const style = getComputedStyle(el);
+      el.scrollTop = el.scrollHeight;
+      return {
+        gutter: style.scrollbarGutter,
+        color: style.scrollbarColor,
+        scrollable: el.scrollHeight > el.clientHeight,
+        width: document.documentElement.scrollWidth <= innerWidth,
+      };
+    });
+    expect(state.gutter).toContain("stable");
+    expect(state.color).not.toBe("auto");
+    expect(state.scrollable).toBe(true);
+    expect(state.width).toBe(true);
+    await page.screenshot({
+      path: `${screenshotDir}/scrollbar-${theme}-${direction}.png`,
+    });
+  }
 });

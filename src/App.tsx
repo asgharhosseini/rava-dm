@@ -48,6 +48,7 @@ import {
   SettingsView,
 } from "./components";
 import { api, isDesktop } from "./api";
+import { Updater } from "./Updater";
 import { translator, type TranslationKey } from "./i18n";
 import type { Settings, Snapshot, Status } from "./types";
 import { bytes, hostname, percent, remaining } from "./utils";
@@ -86,7 +87,7 @@ export default function App() {
   const [data, setData] = useState<Snapshot>({
     downloads: [],
     settings: initialSettings,
-    version: "0.1.0",
+    version: "0.2.0",
   });
   const [view, setView] = useState<View>("all");
   const [category, setCategory] = useState<string | null>(null);
@@ -334,6 +335,7 @@ export default function App() {
           </nav>
         </div>
         <div className="sidebar-bottom">
+          <Updater language={localLanguage} />
           <nav>
             {(
               [

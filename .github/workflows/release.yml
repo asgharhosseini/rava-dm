@@ -7,7 +7,7 @@ on:
       tag:
         description: Release tag
         required: true
-        default: v0.1.0-alpha.1
+        default: v0.2.0
 permissions:
   contents: write
 env:
@@ -55,13 +55,17 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run cargo -- test -p rava-core --locked
+      - run: npm run cargo -- test -p rava-desktop --locked
       - run: npm run cargo -- build -p rava-native -p rava-cli --locked
       - run: npm run test:native
       - run: npm run extension:build
+      - run: npm run extension:package:chrome
       - name: Build native installers
         run: npm run desktop:build -- ${{ matrix.args }}
         env:
           APPLE_SIGNING_IDENTITY: "-"
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
       - name: Package portable app, browser extensions and checksums
         run: npm run release:package
         env:
@@ -87,3 +91,4 @@ jobs:
         run: |
           node scripts/finalize-release.mjs
           gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false
+          node scripts/publish-update-feed.mjs

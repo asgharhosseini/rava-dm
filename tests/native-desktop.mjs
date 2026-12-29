@@ -98,7 +98,7 @@ try {
       { command, args },
     );
   const initial = await invoke("snapshot");
-  assert.equal(initial.version, "0.1.0");
+  assert.equal(initial.version, JSON.parse(await readFile("package.json", "utf8")).version);
   await invoke("save_settings", {
     settings: {
       ...initial.settings,

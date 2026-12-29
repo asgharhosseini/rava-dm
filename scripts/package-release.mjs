@@ -65,7 +65,7 @@ if (process.platform === "win32") {
   );
   const nsis = path.resolve("target/release/bundle/nsis");
   for (const file of await readdir(nsis))
-    if (file.endsWith(".exe"))
+    if (file.endsWith(".exe") || file.endsWith(".exe.sig"))
       await cp(path.join(nsis, file), path.join(release, file));
 } else if (process.platform === "darwin") {
   const bundle = path.resolve("target", target, "release/bundle");
@@ -80,6 +80,9 @@ if (process.platform === "win32") {
     path.join(bundle, "macos/Rava.app"),
     path.join(release, `Rava-${version}-macos-universal.app.zip`),
   ]);
+  for (const file of await readdir(path.join(bundle, "macos")))
+    if (file.endsWith(".tar.gz") || file.endsWith(".tar.gz.sig"))
+      await cp(path.join(bundle, "macos", file), path.join(release, file));
 }
 const sums = [];
 for (const file of (await readdir(release)).filter(

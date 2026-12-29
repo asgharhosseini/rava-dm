@@ -177,3 +177,13 @@ a {
   text-decoration: none;
   color: #147d64;
 }
+textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #d5dfd9;
+  border-radius: 6px;
+  padding: 8px;
+  font: inherit;
+  background: #fff;
+  color: #26322f;
+}

@@ -30,6 +30,7 @@ jobs:
       - run: npm test
       - run: npm run cargo -- fmt --all -- --check
       - run: npm run cargo -- test -p rava-core --locked
+      - run: npm run cargo -- test -p rava-desktop --locked
       - run: npm run cargo -- build -p rava-native -p rava-cli --locked
       - run: npm run test:native
       - run: npm run cargo -- check -p rava-desktop --locked

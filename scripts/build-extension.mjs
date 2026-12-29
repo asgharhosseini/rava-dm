@@ -19,6 +19,16 @@ const common = {
     "storage",
     "activeTab",
     "scripting",
+    "webRequest",
+  ],
+  host_permissions: ["http://*/*", "https://*/*"],
+  content_scripts: [
+    {
+      matches: ["http://*/*", "https://*/*"],
+      js: ["video.js"],
+      all_frames: true,
+      run_at: "document_idle",
+    },
   ],
   icons: { 32: "icon32.png", 48: "icon48.png", 128: "icon128.png" },
   action: {
@@ -51,10 +61,13 @@ for (const browser of ["chromium", "firefox"]) {
     ).replaceAll("export ", "");
     const background = (
       await readFile(path.join(root, "extensions/shared/background.js"), "utf8")
-    ).replace(/^import .*?;\r?\n/, "");
+    ).replace(/^import .*?;\r?\n/gm, "");
+    const capture = (
+      await readFile(path.join(root, "extensions/shared/capture.js"), "utf8")
+    ).replaceAll("export ", "");
     await writeFile(
       path.join(output, "background-firefox.js"),
-      `${protocol}\n${background}`,
+      `${protocol}\n${capture}\n${background}`,
     );
   }
   await cp(

@@ -5,7 +5,7 @@
 
 Rava is an independent, MIT-licensed desktop download manager built with Rust, Tokio, SQLite and Tauri 2. The interface supports English, Persian, RTL, and light/dark themes. This is an early development release, with implemented features and gaps documented explicitly.
 
-**Chrome extension:** [download the standalone Rava Connect 0.1.1 ZIP](https://github.com/asgharhosseini/rava-dm/releases/download/rava-connect-v0.1.1/Rava-Connect-Chrome-0.1.1.zip), then follow the [setup guide](docs/browser-extension.md) or [راهنمای فارسی](docs/chrome-extension.fa.md).
+**Chrome extension:** [download Rava Connect 0.2.0](https://github.com/asgharhosseini/rava-dm/releases/download/v0.2.0/Rava-Connect-Chrome-0.2.0.zip), then follow the [setup guide](docs/browser-extension.md) or [راهنمای فارسی](docs/chrome-extension.fa.md).
 
 ![Rava running on Windows with two completed, verified local test downloads](docs/qa/native-windows.png)
 
@@ -17,6 +17,7 @@ Rava is an independent, MIT-licensed desktop download manager built with Rust, T
 - Persistent queues, one-time scheduling, categories, per-download speed limits and HTTP/SOCKS proxies.
 - Batch URL intake, text-file import, search, details, source-link replacement and folder reveal.
 - Native desktop tray/menu, CLI and browser native-messaging intake.
+- Optional browser capture with exclusions, direct-video download buttons, themed scrollbars and [signed application updates](docs/updates.md).
 
 ## Development
 
@@ -30,13 +31,13 @@ npm test
 npm run desktop
 ```
 
-`npm run desktop:build` creates platform installers. `npm run dev` opens a **browser preview only**; downloads require the desktop application. Rust tools provisioned locally in `.tools/` are detected without changing the system PATH.
+`npm run desktop:build` creates platform installers and needs `TAURI_SIGNING_PRIVATE_KEY` for update signatures; see [maintainer instructions](docs/updates.md). `npm run dev` opens a **browser preview only**; downloads require the desktop application. Rust tools provisioned locally in `.tools/` are detected without changing the system PATH.
 
 ## Release status
 
 Windows release compilation, real native UI transfers, native-host intake and SHA-256 integrity were verified locally. macOS uses the shared Rust/Tauri source and a universal build workflow; consult [GitHub Actions](https://github.com/asgharhosseini/rava-dm/actions) for completed platform results. Manual macOS installation/UI testing remains outstanding. Download links are available once a release is published.
 
-See the [feature matrix](docs/feature-matrix.md), [browser setup](docs/browser-extension.md), [architecture](docs/architecture.md), [CLI reference](docs/cli.md) and [verification record](docs/qa/README.md). This release does not claim full IDM feature parity. FTP, full-site mirroring, HLS/DASH processing, enterprise authentication, Safari's native bridge and signed automatic updates remain outside the current implementation.
+See the [feature matrix](docs/feature-matrix.md), [browser setup](docs/browser-extension.md), [architecture](docs/architecture.md), [CLI reference](docs/cli.md) and [verification record](docs/qa/README.md). This release does not claim full IDM feature parity. FTP, full-site mirroring, HLS/DASH processing, enterprise authentication and Safari's native bridge remain outside the current implementation.
 
 ## Support
 
