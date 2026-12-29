@@ -9,6 +9,7 @@ function read(
     href = "https://www.youtube.com/watch?v=fixture",
     code = [],
     observed = [],
+    levels = [],
   } = {},
 ) {
   return vm.runInNewContext(`(${readSiteSources.toString()})()`, {
@@ -17,7 +18,8 @@ function read(
     window: { ytInitialPlayerResponse: player },
     performance: { getEntriesByType: () => observed },
     document: {
-      getElementById: () => null,
+      getElementById: () =>
+        levels.length ? { getAvailableQualityLevels: () => levels } : null,
       querySelectorAll: () =>
         code.map((entry) =>
           typeof entry === "string" ? { textContent: entry } : entry,
@@ -156,4 +158,43 @@ test("uses an exact already-observed browser URL for the same resource/format wi
     },
   );
   assert.equal(other.sources[0].url, original);
+});
+
+test("quality catalog preserves reported resolutions, fps and size while separating reusable URLs from playback-only choices", () => {
+  const r = read(
+    {
+      streamingData: {
+        formats: [
+          {
+            url: "https://cdn.example/360.mp4",
+            qualityLabel: "360p",
+            mimeType: "video/mp4",
+            contentLength: "12345",
+          },
+        ],
+        adaptiveFormats: [
+          {
+            itag: 137,
+            qualityLabel: "1080p60",
+            height: 1080,
+            fps: 60,
+            mimeType: "video/mp4",
+            signatureCipher: "not-read",
+          },
+        ],
+      },
+    },
+    { levels: ["hd2160", "hd1080", "medium", "small"] },
+  );
+  assert.equal(r.qualities.length, 4);
+  const ready = r.qualities.find((q) => q.height === 360);
+  assert.equal(ready.bytes, 12345);
+  assert(ready.url);
+  const full = r.qualities.find((q) => q.height === 1080);
+  assert.equal(full.fps, 60);
+  assert.equal(full.url, undefined);
+  assert.equal(full.reason, "unavailable-transport");
+  assert(
+    r.qualities.some((q) => q.height === 2160 && q.reason === "playback-only"),
+  );
 });

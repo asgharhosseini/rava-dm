@@ -1,0 +1,13 @@
+{
+  "extensionVersion": "0.4.3",
+  "browser": "real isolated Chromium",
+  "websites": "fully local synthetic fixtures; all external requests blocked",
+  "checks": [
+    "Selected resolution and matching audio reach one native review request; generated filename includes the selected quality",
+    "Actual MAIN-world player metadata produces combined video plus separate video/audio, without DOM/performance/network media URLs; combined format does not add another audio track",
+    "All reported quality variants are selectable; unsupported transport is labeled and cannot be sent; selecting a found 1080p60 source shows size/frame rate and enables handoff",
+    "YouTube SPA navigation clears old sources and reports the observed SABR/cipher-only limitation without a fake downloadable link",
+    "LinkedIn streamingLocations inherits video MIME; opaque JSON-LD contentUrl is classified by HEAD as MP4, with no media GET"
+  ],
+  "passed": true
+}

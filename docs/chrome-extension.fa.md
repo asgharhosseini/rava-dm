@@ -2,7 +2,7 @@
 
 نسخهٔ ۰٫۳٫۰ افزونه به برنامهٔ ۰٫۳٫۰ نیاز دارد. قبل از شروع، پنجرهٔ پیش‌نمایش در Rava باز می‌شود تا مسیر، صف و تنظیمات را تأیید کنید. دانلود مرورگر تا ۱۲۰ ثانیه موقتاً متوقف می‌ماند؛ با انصراف یا پایان مهلت، در مرورگر ادامه می‌یابد. برنامه و افزونه را هر دو به‌روز کنید. مجوز alarms فقط برای بازیابی تحویل نیمه‌تمام استفاده می‌شود.
 
-[دانلود Rava Connect برای Chrome](https://github.com/asgharhosseini/rava-dm/releases/download/rava-connect-v0.4.2/Rava-Connect-Chrome-0.4.2.zip)
+[دانلود Rava Connect برای Chrome](https://github.com/asgharhosseini/rava-dm/releases/download/rava-connect-v0.4.3/Rava-Connect-Chrome-0.4.3.zip)
 
 برای به‌روزرسانی نصب قبلی، فایل‌ها را در همان پوشه جایگزین کنید و در `chrome://extensions` دکمهٔ Reload افزونه را بزنید. شناسه ثابت می‌ماند. نسخهٔ جدید برای نمایش دکمه روی ویدیو به صفحات HTTP/HTTPS دسترسی می‌خواهد؛ کروم ممکن است تأیید این دسترسی تازه را درخواست کند.
 

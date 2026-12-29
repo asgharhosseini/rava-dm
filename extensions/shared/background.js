@@ -78,7 +78,7 @@ async function recordMedia(details) {
       (s) => s.url !== candidate.url,
     );
     sources.push(candidate);
-    frames.set(details.frameId, sources.slice(-32));
+    frames.set(details.frameId, sources.slice(-64));
     if (frames.size > 8) frames.delete(frames.keys().next().value);
     media.set(details.tabId, frames);
   }).catch(() => {});
@@ -344,7 +344,7 @@ browserApi.runtime.onMessage.addListener((message, sender, respond) => {
               for (const hint of hints)
                 if (!sources.some((s) => s.url === hint.url))
                   sources.push(hint);
-              frames.set(sender.frameId, sources.slice(-32));
+              frames.set(sender.frameId, sources.slice(-64));
               media.set(sender.tab.id, frames);
             });
         }
@@ -358,6 +358,37 @@ browserApi.runtime.onMessage.addListener((message, sender, respond) => {
                 ciphered: player.ciphered || 0,
                 sabr: player.sabr === true,
                 protected: player.protected === true,
+                qualities: (player.qualities || []).slice(0, 128).map((q) => {
+                  const source =
+                    typeof q.url === "string"
+                      ? mediaSource({
+                          url: q.url,
+                          statusCode: 200,
+                          responseHeaders: [
+                            {
+                              name: "Content-Type",
+                              value: String(q.mime || ""),
+                            },
+                          ],
+                        })
+                      : null;
+                  return {
+                    id: String(q.id || "").slice(0, 64),
+                    label: String(q.label || "Video").slice(0, 40),
+                    height: Math.max(0, Math.min(16384, Number(q.height) || 0)),
+                    fps: Math.max(0, Math.min(240, Number(q.fps) || 0)),
+                    mime: String(q.mime || "").slice(0, 80),
+                    codec: String(q.codec || "").slice(0, 60),
+                    bitrate: Math.max(0, Number(q.bitrate) || 0),
+                    bytes: Math.max(0, Number(q.bytes) || 0),
+                    has_audio: q.has_audio === true,
+                    reason: String(q.reason || "").slice(0, 80),
+                    url:
+                      source && !excluded(source.url, excludedSites)
+                        ? source.url
+                        : undefined,
+                  };
+                }),
               }
             : undefined,
           sources: availableSources(
@@ -422,7 +453,7 @@ browserApi.runtime.onMessage.addListener((message, sender, respond) => {
         return add(message.url, {
           referer: sender.url,
           media: selection,
-          filename: `${title || "video"}.${ext}`,
+          filename: `${title || "video"}${/^\d{3,5}p(?:\d{2,3})?$/.test(video?.label || "") ? ` - ${video.label}` : ""}.${ext}`,
           userAgent: navigator.userAgent,
         });
       }

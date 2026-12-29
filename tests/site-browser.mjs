@@ -14,6 +14,9 @@ const sources = {
 const html = (data, linkedin = false) =>
   `<!doctype html><meta charset="utf-8"><title>Rava local player metadata fixture</title><style>body{background:#eef3f1;font:16px system-ui}video{display:block;width:480px;height:270px;background:#264b3e;margin:32px}</style><h1>Local player metadata fixture</h1><video controls></video>${linkedin ? `<code id="bpr-fixture" hidden>${JSON.stringify(data)}</code>` : `<script>window.ytInitialPlayerResponse=${JSON.stringify(data)}</script>`}`;
 const checks = [];
+const version = JSON.parse(
+  await readFile("extensions/identity.json", "utf8"),
+).version;
 let headProbes = 0,
   mediaGets = 0;
 try {
@@ -58,6 +61,17 @@ try {
                 url: sources.video,
                 mimeType: "video/mp4",
                 qualityLabel: "1080p",
+                fps: 60,
+                contentLength: "10485760",
+                bitrate: 2500000,
+              },
+              {
+                itag: 248,
+                mimeType: "video/webm",
+                qualityLabel: "1440p",
+                height: 1440,
+                fps: 60,
+                signatureCipher: "not-decoded",
               },
               {
                 url: sources.audio,
@@ -100,13 +114,69 @@ try {
     .click();
   await expect(
     box.getByLabel("Detected video source").locator("option"),
-  ).toHaveCount(2);
+  ).toHaveCount(3);
+  await box.getByLabel("Detected video source").selectOption("unavailable:248");
+  await expect(
+    box.getByRole("button", { name: "Send to Rava", exact: true }),
+  ).toBeDisabled();
+  await expect(box.getByRole("status")).toContainText(
+    "No reusable download URL",
+  );
   await box.getByLabel("Detected video source").selectOption(sources.video);
+  await expect(
+    box.getByRole("button", { name: "Send to Rava", exact: true }),
+  ).toBeEnabled();
+  await expect(box.locator("[data-rava-quality-info]")).toContainText("60 fps");
+  await expect(box.locator("[data-rava-quality-info]")).toContainText(
+    "10.0 MiB",
+  );
+  await page.screenshot({ path: `docs/qa/site-quality-picker-${version}.png` });
+  const worker =
+    context.serviceWorkers()[0] ||
+    (await context.waitForEvent("serviceworker"));
+  await worker.evaluate(() => {
+    globalThis.qualityRequests = [];
+    chrome.runtime.sendNativeMessage = async (_host, message) => {
+      globalThis.qualityRequests.push(message);
+      return message.type === "ping"
+        ? {
+            ok: true,
+            capabilities: ["download-preview-v1", "media-capture-v1"],
+            media_available: true,
+          }
+        : { ok: true, filename: "quality.mkv" };
+    };
+  });
+  await box.getByRole("button", { name: "Send to Rava", exact: true }).click();
+  await expect
+    .poll(() =>
+      worker.evaluate(() =>
+        globalThis.qualityRequests.some((m) => m.type === "prepare"),
+      ),
+    )
+    .toBe(true);
+  const request = await worker.evaluate(() =>
+    globalThis.qualityRequests.find((m) => m.type === "prepare"),
+  );
+  if (
+    request.url !== sources.video ||
+    request.media?.audio_url !== sources.audio ||
+    !request.filename.endsWith(" - 1080p.mkv")
+  )
+    throw Error(
+      "Selected quality/audio must reach one review request with the resolution in its filename",
+    );
+  checks.push(
+    "Selected resolution and matching audio reach one native review request; generated filename includes the selected quality",
+  );
   await expect(box.getByLabel("Audio track")).toHaveValue(sources.audio);
   await box.getByLabel("Detected video source").selectOption(sources.combined);
   await expect(box.getByLabel("Audio track")).toHaveValue("");
   checks.push(
     "Actual MAIN-world player metadata produces combined video plus separate video/audio, without DOM/performance/network media URLs; combined format does not add another audio track",
+  );
+  checks.push(
+    "All reported quality variants are selectable; unsupported transport is labeled and cannot be sent; selecting a found 1080p60 source shows size/frame rate and enables handoff",
   );
   await page.evaluate(() => {
     history.pushState(null, "", "/watch?v=unsupported");
@@ -134,7 +204,9 @@ try {
   checks.push(
     "YouTube SPA navigation clears old sources and reports the observed SABR/cipher-only limitation without a fake downloadable link",
   );
-  await page.screenshot({ path: "docs/qa/site-player-limitation-0.4.2.png" });
+  await page.screenshot({
+    path: `docs/qa/site-player-limitation-${version}.png`,
+  });
   await page.goto("https://www.linkedin.com/feed/update/fixture");
   const linked = page.locator("[data-rava-video]:visible").first();
   await linked
@@ -166,7 +238,7 @@ try {
     passed: true,
   };
   await writeFile(
-    "docs/qa/site-browser-result-0.4.2.json",
+    `docs/qa/site-browser-result-${version}.json`,
     JSON.stringify(report, null, 2) + "\n",
   );
   console.log(JSON.stringify(report, null, 2));

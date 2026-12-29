@@ -31,6 +31,16 @@
       : /\.mpd(\?|$)/i.test(url)
         ? "dash"
         : "video";
+  const codecName = (value = "") =>
+    /avc[13]/i.test(value)
+      ? "H.264"
+      : /av01/i.test(value)
+        ? "AV1"
+        : /vp0?9/i.test(value)
+          ? "VP9"
+          : /hev1|hvc1/i.test(value)
+            ? "H.265"
+            : value.split(",")[0];
   const request = async (message) => {
     const result = await api.runtime.sendMessage(message);
     if (!result?.ok)
@@ -71,7 +81,19 @@
     send.textContent = "Send to Rava";
     const status = document.createElement("p");
     status.setAttribute("role", "status");
-    panel.append(select, audio, refresh, send, status);
+    const qualityLabel = document.createElement("p");
+    qualityLabel.textContent = "کیفیت و فرمت / Quality";
+    const qualityInfo = document.createElement("p");
+    qualityInfo.setAttribute("data-rava-quality-info", "");
+    panel.append(
+      qualityLabel,
+      select,
+      qualityInfo,
+      audio,
+      refresh,
+      send,
+      status,
+    );
     wrap.append(button, panel);
     shadow.append(style, wrap);
     document.documentElement.append(host);
@@ -79,8 +101,39 @@
     entries.set(video, entry);
     let candidates = [];
     let audioCandidates = [];
+    let qualities = [];
     const selectionChanged = () => {
       const selected = candidates.find((s) => s.url === select.value);
+      send.disabled = !selected;
+      const meta = qualities.find(
+        (q) => q.url === select.value || `unavailable:${q.id}` === select.value,
+      );
+      qualityInfo.textContent = meta
+        ? [
+            meta.label,
+            meta.fps ? `${meta.fps} fps` : "",
+            meta.mime?.split("/")[1] || "",
+            meta.codec,
+            meta.has_audio
+              ? "همراه صدا / With audio"
+              : "صدای جداگانه / Separate audio",
+            meta.bytes
+              ? `${(meta.bytes / 1048576).toFixed(1)} MiB`
+              : "حجم نامشخص / Size unknown",
+            meta.bitrate ? `${Math.round(meta.bitrate / 1000)} kb/s` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : "";
+      if (!selected && meta)
+        status.textContent =
+          "این کیفیت را پلیر گزارش کرده، اما لینک قابل دانلود آن در Rava موجود نیست. کیفیت دیگری را انتخاب کنید. / No reusable download URL for this quality.";
+      if (selected)
+        status.textContent =
+          "منبع این کیفیت پیدا شده؛ دریافت آن در برنامه بررسی می‌شود. / Source found; transfer not yet verified.";
+      if (selected?.has_audio === false && !audioCandidates.length)
+        status.textContent +=
+          " منبع صدای جداگانه پیدا نشد؛ این فایل ممکن است فقط تصویر باشد.";
       audio.hidden =
         !selected || selected.kind !== "video" || !audioCandidates.length;
       if (selected?.group) {
@@ -123,6 +176,12 @@
             observed_at: performance.timeOrigin + e.startTime,
           }));
         const result = await request({ type: "media-sources", hints });
+        qualities = (result.player?.qualities || [])
+          .slice()
+          .sort(
+            (a, b) =>
+              b.height - a.height || b.fps - a.fps || b.bitrate - a.bitrate,
+          );
         if (result.disabled) {
           panel.hidden = true;
           return;
@@ -151,15 +210,31 @@
               Number(["hls", "dash"].includes(b.kind)) -
               Number(["hls", "dash"].includes(a.kind)),
           )
-          .slice(0, 32);
+          .slice(0, 64);
         audioCandidates = sources.filter((s) => s.kind === "audio");
+        candidates.sort(
+          (a, b) =>
+            (qualities.find((q) => q.url === b.url)?.height || 0) -
+            (qualities.find((q) => q.url === a.url)?.height || 0),
+        );
         for (const [index, source] of candidates.entries()) {
           const { url, kind } = source;
+          const meta = qualities.find((q) => q.url === url);
           const option = document.createElement("option");
           option.value = url;
           const active = url === video.currentSrc;
-          option.textContent = `${source.label ? `${source.label} · ` : active && video.videoHeight ? `${video.videoHeight}p · ` : ""}${kind === "hls" ? "HLS playlist" : kind === "dash" ? "DASH playlist" : active ? "Current source" : `Video ${index + 1}`} · ${new URL(url).hostname}`;
+          option.textContent = meta
+            ? `${meta.label}${meta.fps ? ` · ${meta.fps}fps` : ""} · ${meta.mime.split("/")[1] || "video"}${meta.codec ? ` · ${codecName(meta.codec)}` : ""} · ${meta.has_audio ? "با صدا" : "صدای جدا"} · منبع پیدا شد`
+            : `${source.label ? `${source.label} · ` : active && video.videoHeight ? `${video.videoHeight}p · ` : ""}${kind === "hls" ? "HLS playlist" : kind === "dash" ? "DASH playlist" : active ? "Current source" : `Video ${index + 1}`} · ${new URL(url).hostname}`;
           option.title = url;
+          select.append(option);
+        }
+        for (const meta of qualities.filter(
+          (q) => !q.url || !candidates.some((s) => s.url === q.url),
+        )) {
+          const option = document.createElement("option");
+          option.value = `unavailable:${meta.id}`;
+          option.textContent = `${meta.label}${meta.fps ? ` · ${meta.fps}fps` : ""}${meta.mime ? ` · ${meta.mime.split("/")[1]}` : ""}${meta.codec ? ` · ${codecName(meta.codec)}` : ""} · بدون لینک قابل دانلود`;
           select.append(option);
         }
         const none = document.createElement("option");
@@ -199,6 +274,7 @@
         if (video.mediaKeys)
           throw new Error("Protected video is not supported.");
         const selected = candidates.find((s) => s.url === select.value);
+        if (!selected) throw Error("Choose a quality with a reusable source.");
         const media = ["hls", "dash"].includes(selected?.kind)
           ? { kind: selected.kind }
           : audio.value
@@ -214,7 +290,7 @@
       } catch (error) {
         status.textContent = String(error.message || error);
       } finally {
-        send.disabled = !select.options.length;
+        send.disabled = !candidates.some((s) => s.url === select.value);
       }
     });
     const update = () => schedule();

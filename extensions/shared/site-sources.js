@@ -7,6 +7,7 @@ export function readSiteSources() {
   const result = {
     site: youtube ? "YouTube" : linkedin ? "LinkedIn" : "other",
     sources: [],
+    qualities: [],
     ciphered: 0,
     sabr: false,
     protected: false,
@@ -73,7 +74,6 @@ export function readSiteSources() {
       data?.licenseInfos?.length ||
       player?.playabilityStatus?.drmFamilies?.length,
     );
-    if (result.protected) return result;
     const observed =
       typeof performance !== "undefined"
         ? performance.getEntriesByType("resource").slice(-128)
@@ -83,8 +83,40 @@ export function readSiteSources() {
       [data?.adaptiveFormats, false],
     ]) {
       for (const format of Array.isArray(formats) ? formats.slice(0, 64) : []) {
+        const videoFormat = String(format?.mimeType || "").startsWith("video/");
+        const quality = videoFormat
+          ? {
+              id: String(format.itag || result.qualities.length),
+              label: String(
+                format.qualityLabel ||
+                  (format.height
+                    ? `${format.height}p`
+                    : format.quality || "Video"),
+              ).slice(0, 40),
+              height:
+                Number(format.height) ||
+                Number(String(format.qualityLabel || "").match(/\d+/)?.[0]) ||
+                0,
+              fps: Number(format.fps) || 0,
+              mime: String(format.mimeType || "").split(";")[0],
+              codec:
+                String(format.mimeType || "")
+                  .match(/codecs="([^"]+)"/)?.[1]
+                  ?.slice(0, 60) || "",
+              bitrate: Number(format.bitrate) || 0,
+              bytes: Number(format.contentLength) || 0,
+              has_audio: combined || Boolean(format.audioQuality),
+              reason: "no-source",
+            }
+          : null;
+        if (quality) result.qualities.push(quality);
+        if (result.protected) {
+          if (quality) quality.reason = "protected";
+          continue;
+        }
         if (format?.signatureCipher || format?.cipher) {
           result.ciphered++;
+          if (quality) quality.reason = "unavailable-transport";
           continue;
         }
         let selected = format?.url;
@@ -124,10 +156,62 @@ export function readSiteSources() {
           combined || Boolean(format?.audioQuality),
           player?.videoDetails?.videoId || "",
         );
+        if (quality && typeof selected === "string") {
+          try {
+            const source = result.sources.find(
+              (s) => s.url === new URL(selected, location.href).href,
+            );
+            if (source) {
+              quality.url = source.url;
+              quality.reason = "";
+            }
+          } catch {}
+        }
       }
     }
-    add(data?.hlsManifestUrl, "application/vnd.apple.mpegurl", "HLS", true);
-    add(data?.dashManifestUrl, "application/dash+xml", "DASH", true);
+    try {
+      const current = document.getElementById("movie_player");
+      const labels = {
+        tiny: "144p",
+        small: "240p",
+        medium: "360p",
+        large: "480p",
+        hd720: "720p",
+        hd1080: "1080p",
+        hd1440: "1440p",
+        hd2160: "2160p",
+        hd2880: "2880p",
+        hd4320: "4320p",
+        highres: "High resolution",
+      };
+      const levels = current?.getAvailableQualityLevels?.();
+      for (const level of Array.isArray(levels) ? levels.slice(0, 32) : []) {
+        const label = labels[level];
+        if (!label) continue;
+        const height = Number(label.match(/\d+/)?.[0]) || 0;
+        if (
+          !result.qualities.some((q) =>
+            height ? q.height === height : q.label === label,
+          )
+        )
+          result.qualities.push({
+            id: `playback-${level}`,
+            label,
+            height,
+            fps: 0,
+            mime: "",
+            codec: "",
+            bitrate: 0,
+            bytes: 0,
+            has_audio: false,
+            reason: result.protected ? "protected" : "playback-only",
+          });
+      }
+    } catch {}
+    if (!result.protected) {
+      add(data?.hlsManifestUrl, "application/vnd.apple.mpegurl", "HLS", true);
+      add(data?.dashManifestUrl, "application/dash+xml", "DASH", true);
+    }
   } else if (linkedin) {
     const metaType =
       document
