@@ -34,7 +34,7 @@ IDM reference sources: [features](https://www.internetdownloadmanager.com/featur
 | HLS / DASH / live stream processing | Not implemented | No stream merging, conversion or DRM support |
 | Browser handoff | Implemented | Native Messaging ACK follows SQLite commit; protocol tests |
 | Browser automatic capture | Implemented, opt-in | Pause/search/ACK/cancel; failure resumes browser; excluded sites and private-download exclusion |
-| Browser live integration verification | Limited | Native host framing/intake tested; manual extension installation still needed |
+| Browser live integration verification | Windows verified | Real native ping, video intake and capture in isolated Chromium; installed Chrome connection verified. Manual macOS browser testing remains outstanding |
 | Chrome / Edge | Packaged | Chromium MV3 package; current-user native registration |
 | Firefox | Packaged | MV3 background script, fixed ID; unsigned temporary installation |
 | Brave / Opera / Chromium | Compatibility targets | Chromium package and registration paths; no separate manual certification |

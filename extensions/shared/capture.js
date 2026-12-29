@@ -31,6 +31,29 @@ export function parseSites(text) {
   return sites;
 }
 
+export function mediaCandidate(details) {
+  try {
+    const url = new URL(details.url);
+    const type =
+      details.responseHeaders?.find(
+        (h) => h.name.toLowerCase() === "content-type",
+      )?.value || "";
+    return (
+      details.statusCode === 200 &&
+      ["http:", "https:"].includes(url.protocol) &&
+      !url.username &&
+      !url.password &&
+      /^video\/(mp4|webm|ogg|quicktime)(;|$)/i.test(type) &&
+      !/\.(m3u8|mpd|m4s|ts)$/i.test(url.pathname) &&
+      ![...url.searchParams.keys()].some((key) =>
+        /^(range|sq|segment|part)$/i.test(key),
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
 // Pausing can lose the race to a tiny completed download. Never hand off unless
 // search confirms it is still paused and incomplete. Never cancel before ACK.
 export async function captureDownload(api, item, accept) {
@@ -43,7 +66,13 @@ export async function captureDownload(api, item, accept) {
     if (!current || current.state !== "in_progress" || !current.paused) return;
     await accept(current);
     accepted = true;
-    await api.cancel(item.id);
+    try {
+      await api.cancel(item.id);
+    } catch {
+      throw new Error(
+        "Rava accepted the file, but Chrome could not cancel its paused transfer. Cancel that browser item manually.",
+      );
+    }
   } finally {
     if (paused && !accepted) {
       const [current] = await api.search({ id: item.id });

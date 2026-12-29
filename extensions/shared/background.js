@@ -1,5 +1,5 @@
 import { HOST, validUrl, normalizeLinks } from "./protocol.js";
-import { excluded, captureDownload } from "./capture.js";
+import { excluded, captureDownload, mediaCandidate } from "./capture.js";
 
 const browserApi = globalThis.browser ?? globalThis.chrome;
 const inFlight = new Set();
@@ -12,17 +12,19 @@ browserApi.tabs.onUpdated.addListener((tabId, change) => {
 });
 // Response metadata only: no bodies, cookies, credentials or browsing log.
 browserApi.webRequest.onHeadersReceived.addListener(
-  (details) => {
+  async (details) => {
     if (details.tabId < 0 || details.incognito || !validUrl(details.url))
       return;
-    const type =
-      details.responseHeaders?.find(
-        (h) => h.name.toLowerCase() === "content-type",
-      )?.value || "";
-    const path = new URL(details.url).pathname;
+    if (!mediaCandidate(details)) return;
+    const { excludedSites = [], videoButtons = true } =
+      await browserApi.storage.local.get(["excludedSites", "videoButtons"]);
     if (
-      !/^video\/(mp4|webm|ogg|quicktime)(;|$)/i.test(type) ||
-      /\.(m4s|ts)$/i.test(path)
+      !videoButtons ||
+      excluded(
+        details.initiator || details.documentUrl || details.url,
+        excludedSites,
+      ) ||
+      excluded(details.url, excludedSites)
     )
       return;
     const frames = media.get(details.tabId) || new Map();

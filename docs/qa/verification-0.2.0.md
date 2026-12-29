@@ -9,3 +9,5 @@
 - Browser-native testing uses an isolated Chromium profile, a locally generated silent WebM and local text-file responses. Real native ping, video intake and capture ACK are distinguished from an intentionally injected native-failure test. See `extension-browser-result.json` for the checks completed.
 
 No manual macOS installation/UI test is claimed. Release build results are recorded in GitHub Actions. Direct-video detection is not universal; adaptive/Blob/protected media remains unsupported. OS publisher certificates/notarization are separate from Tauri update signing.
+
+Follow-up Rava Connect 0.2.1 adds two passing tests (8 extension tests total): network suggestions reject partial/adaptive fragments, and browser cancellation failure after native ACK never resumes a duplicate transfer. Its real isolated browser scenarios were rerun with installed Native Host 0.2.0. Chrome on this machine was reloaded to 0.2.0, showed Connected · 0.2.0, and automatic capture plus video buttons were enabled through its normal UI.

@@ -1,6 +1,6 @@
 # نصب افزونهٔ کروم راوا
 
-[دانلود Rava Connect برای Chrome](https://github.com/asgharhosseini/rava-dm/releases/download/v0.2.0/Rava-Connect-Chrome-0.2.0.zip)
+[دانلود Rava Connect برای Chrome](https://github.com/asgharhosseini/rava-dm/releases/download/rava-connect-v0.2.1/Rava-Connect-Chrome-0.2.1.zip)
 
 برای به‌روزرسانی نصب قبلی، فایل‌ها را در همان پوشه جایگزین کنید و در `chrome://extensions` دکمهٔ Reload افزونه را بزنید. شناسه ثابت می‌ماند. نسخهٔ جدید برای نمایش دکمه روی ویدیو به صفحات HTTP/HTTPS دسترسی می‌خواهد؛ کروم ممکن است تأیید این دسترسی تازه را درخواست کند.
 
