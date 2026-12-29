@@ -9,6 +9,7 @@ New: theme-aware scrollbars, optional automatic browser capture with exclusions,
 - **Windows:** use the `*-setup.exe` installer, or extract the `windows-x64-portable.zip` and run `Rava.exe`.
 - **macOS:** open `Rava_0.2.0_universal.dmg` and drag Rava to Applications. `Rava-0.2.0-macos-universal.app.zip` is an alternative archive. Both contain Intel and Apple Silicon binaries.
 - **Browser extension:** extract `Rava-Connect-Chrome-0.2.0.zip` and follow `SETUP.md`. Existing users can replace files in the same permanent extension folder and click Reload. No Node.js or Rust installation is needed for release users. The Chrome ID remains `pflndnpfhbbcdhpfedfhcflboddfpojp`.
+- **Latest Chrome patch:** [Rava Connect 0.2.1](https://github.com/asgharhosseini/rava-dm/releases/download/rava-connect-v0.2.1/Rava-Connect-Chrome-0.2.1.zip) improves partial-stream filtering and site exclusions. Extension releases do not change the app update feed.
 - `SHA256SUMS-*.txt` contains checksums for the attached files.
 
 This is a **prerelease**. Update artifacts have Tauri signatures. Windows OS publisher certificates and Apple notarization are separate and are not supplied; macOS builds are ad-hoc signed. Operating systems may show publisher/security prompts. No store approvals are claimed. Automated compilation and core tests on macOS do not constitute a manual macOS installation/UI test.

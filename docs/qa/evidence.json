@@ -37,6 +37,11 @@
   },
   "renderedEvidence": [
     {
+      "viewport": "1220x820",
+      "artifact": "installed-update-dialog.png",
+      "observation": "Real installed Windows app discovered the published signed GitHub update. Download cancellation, retry, verified installation, restart and preserved state passed; installed-updater-result.json."
+    },
+    {
       "viewport": "820x720",
       "artifact": "scrollbar-dark-rtl.png",
       "observation": "0.2.0 themed thin scrollbars, stable gutter, scrollable sidebar and document width checked in light LTR, dark RTL and system-dark RTL."
