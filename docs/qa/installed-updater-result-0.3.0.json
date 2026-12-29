@@ -1,0 +1,15 @@
+{
+  "platform": "Windows x64",
+  "mocked": false,
+  "from": "0.2.0",
+  "to": "0.3.0",
+  "checks": [
+    "Real dedicated GitHub feed detects newer SemVer release",
+    "Actual updater download cancels without closing the app or changing jobs",
+    "Official signed updater downloads GitHub artifact and installs the published binary with Tauri's standard UNK-to-NSS bundle marker",
+    "Restarted app reports no newer release",
+    "Existing job IDs/statuses, settings and extension manifest preserved"
+  ],
+  "installedSha256": "b0e7a68088c32853b1c34930923309df0962262d12c5c35f01fd47e03626a6e5",
+  "passed": true
+}

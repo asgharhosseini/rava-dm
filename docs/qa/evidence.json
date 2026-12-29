@@ -38,6 +38,11 @@
   "renderedEvidence": [
     {
       "viewport": "1220x820",
+      "artifact": "installed-update-dialog-0.3.0.png",
+      "observation": "Actual installed Windows 0.2.0 discovered and installed public 0.3.0 through the signed updater; cancellation/retry/restart and preservation of existing jobs/settings passed. See installed-updater-result-0.3.0.json."
+    },
+    {
+      "viewport": "1220x820",
       "artifact": "browser-capture-review.png",
       "observation": "0.3.0 real Tauri/Chromium/native-host integration: Chrome held paused before approval, preview path/queue edited, exact bytes published only after confirmation; cancellation and controlled expiry resumed Chrome."
     },

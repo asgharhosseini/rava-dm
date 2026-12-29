@@ -1,5 +1,5 @@
-// Real, opt-in Windows installation test. Run only after installing the local
-// 0.2.0-rc.1 baseline and publishing the signed 0.2.0 application feed.
+// Real, opt-in Windows update test. Defaults reproduce the original 0.2.0
+// baseline test; FROM/TO environment variables also cover installed upgrades.
 import { chromium } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
@@ -7,11 +7,21 @@ import { createHash } from "node:crypto";
 import { unzipSync } from "fflate";
 import assert from "node:assert/strict";
 import path from "node:path";
+import { createServer } from "node:net";
 if (
   process.platform !== "win32" ||
   process.env.RAVA_TEST_INSTALLED_UPDATE !== "1"
 )
   throw new Error("Explicit RAVA_TEST_INSTALLED_UPDATE=1 is required.");
+const fromVersion = process.env.RAVA_UPDATE_FROM || "0.2.0-rc.1";
+const toVersion = process.env.RAVA_UPDATE_TO || "0.2.0";
+if (
+  ![fromVersion, toVersion].every((v) =>
+    /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?$/.test(v),
+  )
+)
+  throw Error("Valid FROM/TO versions are required");
+const suffix = toVersion === "0.2.0" ? "" : `-${toVersion}`;
 const directory = path.join(process.env.LOCALAPPDATA, "Rava");
 const cli = path.join(directory, "rava-cli.exe");
 const jobs = () =>
@@ -30,7 +40,9 @@ const settings = execFileSync(cli, ["settings"], {
 const extensionPath = path.join(directory, "Extensions/Chrome/manifest.json");
 const extension = await readFile(extensionPath, "utf8");
 const archive = unzipSync(
-  await readFile(".local/public-0.2.0/Rava-0.2.0-windows-x64-portable.zip"),
+  await readFile(
+    `.local/public-${toVersion}/Rava-${toVersion}-windows-x64-portable.zip`,
+  ),
 );
 const reference = Buffer.from(archive["Rava.exe"]);
 // Tauri patches this fixed-width marker for each installer and restores UNK for
@@ -47,13 +59,16 @@ assert(
 nsisMarker.copy(reference, markerOffset);
 const expected = createHash("sha256").update(reference).digest("hex");
 await mkdir(".local/updater-installed-webview", { recursive: true });
+const reservation = createServer();
+await new Promise((r) => reservation.listen(0, "127.0.0.1", r));
+const debugPort = reservation.address().port;
+await new Promise((r) => reservation.close(r));
 const app = spawn(path.join(directory, "rava.exe"), [], {
   windowsHide: true,
   env: {
     ...process.env,
     WEBVIEW2_USER_DATA_FOLDER: path.resolve(".local/updater-installed-webview"),
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
-      "--remote-debugging-port=9224 --remote-debugging-address=127.0.0.1",
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugPort} --remote-debugging-address=127.0.0.1`,
   },
   stdio: "ignore",
 });
@@ -73,14 +88,14 @@ const wait = async (fn, label, timeout = 30000) => {
 const report = {
   platform: "Windows x64",
   mocked: false,
-  from: "0.2.0-rc.1",
-  to: "0.2.0",
+  from: fromVersion,
+  to: toVersion,
   checks: [],
 };
 try {
   await wait(async () => {
     try {
-      browser = await chromium.connectOverCDP("http://127.0.0.1:9224");
+      browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`);
       return true;
     } catch {
       return false;
@@ -100,12 +115,12 @@ try {
   await wait(
     async () =>
       (await page.getByRole("dialog").textContent()).includes(
-        "0.2.0-rc.1 → 0.2.0",
+        `${fromVersion} → ${toVersion}`,
       ),
     "Real update metadata did not finish loading",
   );
   await page.screenshot({
-    path: "docs/qa/installed-update-dialog.png",
+    path: `docs/qa/installed-update-dialog${suffix}.png`,
     animations: "disabled",
   });
   const start = () =>
@@ -157,7 +172,9 @@ try {
   await wait(
     async () => {
       try {
-        const newer = await chromium.connectOverCDP("http://127.0.0.1:9224");
+        const newer = await chromium.connectOverCDP(
+          `http://127.0.0.1:${debugPort}`,
+        );
         const current = newer.contexts()[0]?.pages()[0];
         const latest = await current.evaluate(() =>
           window.__TAURI_INTERNALS__.invoke("check_update"),
@@ -177,10 +194,11 @@ try {
     after.map(({ id, status }) => ({ id, status })),
     before.map(({ id, status }) => ({ id, status })),
   );
-  assert.equal(
+  const updatedSettings = JSON.parse(
     execFileSync(cli, ["settings"], { encoding: "utf8", windowsHide: true }),
-    settings,
   );
+  for (const [key, value] of Object.entries(JSON.parse(settings)))
+    assert.deepEqual(updatedSettings[key], value, `Preserve setting: ${key}`);
   assert.equal(await readFile(extensionPath, "utf8"), extension);
   report.checks.push(
     "Existing job IDs/statuses, settings and extension manifest preserved",
@@ -188,7 +206,7 @@ try {
   report.installedSha256 = expected;
   report.passed = true;
   await writeFile(
-    "docs/qa/installed-updater-result.json",
+    `docs/qa/installed-updater-result${suffix}.json`,
     JSON.stringify(report, null, 2) + "\n",
   );
   console.log(JSON.stringify(report, null, 2));

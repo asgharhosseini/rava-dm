@@ -12,3 +12,9 @@ Follow-up extension 0.3.1 adds a thirteenth passing test for concurrent activati
 - Rust clippy workspace/all targets with warnings denied, frontend build and updater verification tests passed locally.
 
 Fixtures contain only local generated text bytes and a locally generated silent WebM. Personal Chrome profiles and the production Native Host registration are not edited by the integration harness. Platform release builds are tracked in GitHub Actions; manual macOS installation/UI testing remains outstanding.
+
+## Installed upgrade verification
+
+The actual Windows installation upgraded from 0.2.0 to the public 0.3.0 build through the official signed GitHub updater. Cancellation, retry, installation, restart and the subsequent no-newer-version check passed. All three existing download IDs/statuses and all pre-existing settings were preserved; additive settings are permitted. See installed-updater-result-0.3.0.json and installed-update-dialog-0.3.0.png. The app was subsequently reopened normally, without debugging arguments.
+
+The installed EXE matches the public portable reference after accounting for Tauri's standard three-byte NSIS bundle marker; both installed sidecars match the public archive byte for byte. All 13 installed Chrome files match the public 0.3.1 ZIP (SHA-256: 21a54d09c70cd4226d169a1f0adf9a6c2c001022409b532a3d29c849d5d989e8). The existing extension was reloaded through Chrome's normal extension UI, retained its stable ID, and displayed version 0.3.1 with the enabled state. Its real connection check then reported “Connected · 0.3.0” and the new review-before-download message. Existing capture/video preferences were not changed.
