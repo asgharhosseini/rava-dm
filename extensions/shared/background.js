@@ -1,6 +1,7 @@
 import { HOST, validUrl, normalizeLinks } from "./protocol.js";
 import { excluded, captureDownload, awaitReview } from "./capture.js";
 import { mediaSource, mediaHint, availableSources } from "./media.js";
+import { readSiteSources } from "./site-sources.js";
 
 const browserApi = globalThis.browser ?? globalThis.chrome;
 const inFlight = new Set();
@@ -247,6 +248,87 @@ browserApi.runtime.onMessage.addListener((message, sender, respond) => {
         await Promise.allSettled([...pendingMedia]);
         await mediaOperations.catch(() => {});
         await mediaReady;
+        let player;
+        const pageHost = new URL(sender.url).hostname;
+        if (
+          Array.isArray(message.hints) &&
+          /(^|\.)(youtube\.com|linkedin\.com)$/.test(pageHost)
+        ) {
+          try {
+            const [frame] = await browserApi.scripting.executeScript({
+              target: { tabId: sender.tab.id, frameIds: [sender.frameId || 0] },
+              world: "MAIN",
+              func: readSiteSources,
+            });
+            if (
+              !sender.documentId ||
+              !frame.documentId ||
+              sender.documentId === frame.documentId
+            ) {
+              player = frame.result;
+              // Some LinkedIn JSON-LD URLs have no extension and are actual MP4
+              // despite a /playlist/ path. HEAD classifies them without bodies.
+              const probes = (player?.sources || [])
+                .filter((s) => s.needs_probe)
+                .slice(0, 8);
+              await Promise.allSettled(
+                probes.map(async (s) => {
+                  try {
+                    const u = new URL(s.url);
+                    if (
+                      u.hostname !== "dms.licdn.com" ||
+                      u.protocol !== "https:"
+                    )
+                      return;
+                    const r = await fetch(s.url, {
+                      method: "HEAD",
+                      credentials: "omit",
+                      signal: AbortSignal.timeout(6000),
+                    });
+                    if (r.ok) {
+                      s.mime = r.headers.get("content-type") || "";
+                      s.needs_probe = false;
+                    } else player.status = `metadata-head-http-${r.status}`;
+                  } catch {
+                    player.status = "metadata-head-unavailable";
+                  }
+                }),
+              );
+              const found = (player?.sources || [])
+                .slice(0, 64)
+                .map((s) => {
+                  const candidate = mediaSource({
+                    url: s.url,
+                    statusCode: 200,
+                    method: "GET",
+                    documentId: sender.documentId,
+                    responseHeaders: [{ name: "Content-Type", value: s.mime }],
+                  });
+                  return candidate
+                    ? {
+                        ...candidate,
+                        label: String(s.label || "").slice(0, 80),
+                        has_audio: s.has_audio === true,
+                        group: String(s.group || candidate.group).slice(0, 100),
+                      }
+                    : null;
+                })
+                .filter((s) => s && !excluded(s.url, excludedSites));
+              if (found.length)
+                await updateMedia(() => {
+                  const frames = media.get(sender.tab.id) || new Map();
+                  const sources = availableSources(
+                    frames.get(sender.frameId) || [],
+                    sender.documentId,
+                  ).filter((s) => !found.some((f) => f.url === s.url));
+                  frames.set(sender.frameId, [...sources, ...found].slice(-64));
+                  media.set(sender.tab.id, frames);
+                });
+            }
+          } catch {
+            player = { site: pageHost, status: "player-read-failed" };
+          }
+        }
         if (Array.isArray(message.hints)) {
           const hints = message.hints
             .slice(-64)
@@ -268,6 +350,16 @@ browserApi.runtime.onMessage.addListener((message, sender, respond) => {
         }
         return {
           ok: true,
+          player: player
+            ? {
+                site: player.site,
+                status: player.status,
+                direct: player.sources?.length || 0,
+                ciphered: player.ciphered || 0,
+                sabr: player.sabr === true,
+                protected: player.protected === true,
+              }
+            : undefined,
           sources: availableSources(
             media.get(sender.tab.id)?.get(sender.frameId) || [],
             sender.documentId,

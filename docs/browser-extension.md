@@ -6,7 +6,7 @@
 
 Download the browser extension ZIP from [Rava releases](https://github.com/asgharhosseini/rava-dm/releases). Install Rava itself first. Node.js and Rust are only needed by developers, not by release users.
 
-**Chrome-only package:** [Rava Connect Chrome 0.4.1](https://github.com/asgharhosseini/rava-dm/releases/download/rava-connect-v0.4.1/Rava-Connect-Chrome-0.4.1.zip). Its `manifest.json` is at the ZIP root; select that extracted directory directly. [راهنمای فارسی نصب کروم](chrome-extension.fa.md).
+**Chrome-only package:** [Rava Connect Chrome 0.4.2](https://github.com/asgharhosseini/rava-dm/releases/download/rava-connect-v0.4.2/Rava-Connect-Chrome-0.4.2.zip). Its `manifest.json` is at the ZIP root; select that extracted directory directly. [راهنمای فارسی نصب کروم](chrome-extension.fa.md).
 
 The Chrome package has the stable ID `pflndnpfhbbcdhpfedfhcflboddfpojp`, maintained by a public manifest key. The key is not a private signing credential. The older combined 0.1.0 package used a path-derived ID; do not assume it has the same ID.
 

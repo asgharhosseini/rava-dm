@@ -1,15 +1,14 @@
-# Rava Connect 0.4.1
+# Rava Connect 0.4.2 — player metadata detection
 
-[Download Chrome ZIP](https://github.com/asgharhosseini/rava-dm/releases/download/rava-connect-v0.4.1/Rava-Connect-Chrome-0.4.1.zip) · [راهنمای فارسی](https://github.com/asgharhosseini/rava-dm/blob/main/docs/chrome-extension.fa.md)
+[Download Chrome ZIP](https://github.com/asgharhosseini/rava-dm/releases/download/rava-connect-v0.4.2/Rava-Connect-Chrome-0.4.2.zip)
 
-Detects HTTP 206 video/audio, HLS/DASH manifests and observed sources behind Blob-based players. Choose video and optional audio; Rava 0.4.0 reviews the request before FFmpeg saves or merges it. FFmpeg must be installed separately on PATH or beside Rava. Refresh sources after playing the video with sound. On multiple-player pages, verify the selected source.
+- Read existing clear player URLs from YouTube metadata, not just DOM/performance/network observations.
+- Prefer an exact browser-observed URL for the same resource/format; no signed-field transformation.
+- Parse LinkedIn comment-wrapped JSON, JSON-LD contentUrl and nested streaming locations.
+- Identify opaque LinkedIn CDN endpoints by HEAD so extensionless MP4 links are not discarded or mistaken for DASH.
+- Avoid merging a second audio track into an already-combined format.
+- Report unsupported SABR/signature-wrapped/protected-only player states explicitly.
 
-The public manifest key preserves Chrome ID pflndnpfhbbcdhpfedfhcflboddfpojp. Existing installations: replace files in the same folder and click Reload in chrome://extensions, then reload web pages. This is a developer-mode ZIP with manifest.json at its root, not a Chrome Web Store release. Capture/video preferences remain unchanged. New installs keep automatic capture off.
+Requires Rava desktop 0.4.0 or later. Stable extension ID and preferences are retained. Replace files in the same folder and Reload in chrome://extensions; the panel reattaches open video tabs. This remains a developer-mode package, not a Web Store listing.
 
-Observed URLs remain in bounded memory-only session storage across worker restarts and expire after 20 minutes; navigation/tab closure clears them. No cookies, response bodies or general browsing history are collected. Exclusions and disabled video detection are respected.
-
-Observed clear YouTube/LinkedIn tracks can work; universal site support is not promised. SABR/UMP POST-only playback, DRM, browser-only MediaSource data, cookie forwarding and expired URLs are unsupported. No signatures are deciphered. See [video compatibility and setup](https://github.com/asgharhosseini/rava-dm/blob/main/docs/browser-extension.md).
-
-[GitHub](https://github.com/asgharhosseini) · [Support Rava](https://donofa.ir/asgharhosseiniv)
-
-0.4.1 repairs stale content scripts in open SPA tabs: opening the extension panel reattaches video buttons without navigating or fetching media, and recent recognized resource timings can restore sources lost during an update. A full Ctrl+Shift+R reload also removes an invalidated old script.
+**Known limit:** a YouTube URL can be found yet return HTTP 403 when transferred. That rejection is not claimed as fixed. No universal YouTube/LinkedIn support, signature deciphering, attestation-token generation, cookies or DRM bypass is supplied. [Verification scope](https://github.com/asgharhosseini/rava-dm/blob/main/docs/qa/verification-0.4.2.md).

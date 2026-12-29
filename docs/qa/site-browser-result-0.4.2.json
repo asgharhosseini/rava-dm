@@ -1,0 +1,11 @@
+{
+  "extensionVersion": "0.4.2",
+  "browser": "real isolated Chromium",
+  "websites": "fully local synthetic fixtures; all external requests blocked",
+  "checks": [
+    "Actual MAIN-world player metadata produces combined video plus separate video/audio, without DOM/performance/network media URLs; combined format does not add another audio track",
+    "YouTube SPA navigation clears old sources and reports the observed SABR/cipher-only limitation without a fake downloadable link",
+    "LinkedIn streamingLocations inherits video MIME; opaque JSON-LD contentUrl is classified by HEAD as MP4, with no media GET"
+  ],
+  "passed": true
+}

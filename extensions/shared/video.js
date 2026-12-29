@@ -87,11 +87,12 @@
         const matching = audioCandidates.find(
           (s) => s.group === selected.group,
         );
-        audio.value =
-          matching?.url ||
-          (audioCandidates.length === 1 && entries.size === 1
-            ? audioCandidates[0].url
-            : "");
+        audio.value = selected.has_audio
+          ? ""
+          : matching?.url ||
+            (audioCandidates.length === 1 && entries.size === 1
+              ? audioCandidates[0].url
+              : "");
       }
     };
     select.addEventListener("change", selectionChanged);
@@ -157,7 +158,7 @@
           const option = document.createElement("option");
           option.value = url;
           const active = url === video.currentSrc;
-          option.textContent = `${active && video.videoHeight ? `${video.videoHeight}p · ` : ""}${kind === "hls" ? "HLS playlist" : kind === "dash" ? "DASH playlist" : active ? "Current source" : `Video ${index + 1}`} · ${new URL(url).hostname}`;
+          option.textContent = `${source.label ? `${source.label} · ` : active && video.videoHeight ? `${video.videoHeight}p · ` : ""}${kind === "hls" ? "HLS playlist" : kind === "dash" ? "DASH playlist" : active ? "Current source" : `Video ${index + 1}`} · ${new URL(url).hostname}`;
           option.title = url;
           select.append(option);
         }
@@ -176,6 +177,14 @@
         status.textContent = candidates.length
           ? `Choose the video${audioCandidates.length ? " and matching audio track" : ""}. Streaming/merging uses FFmpeg in Rava.${entries.size > 1 ? " Multiple players: check the selected source." : ""}`
           : "Play the video with sound, then refresh sources. No downloadable HTTP source has been observed yet. DRM and browser-only MediaSource data cannot be saved.";
+        if (!candidates.length && result.player) {
+          const p = result.player;
+          status.textContent = p.protected
+            ? "The current player reports protected media. Rava cannot save it."
+            : p.sabr || p.ciphered
+              ? `${p.site}: no clear file URL was exposed (SABR: ${p.sabr ? "yes" : "no"}; signature-wrapped formats: ${p.ciphered}). This playback is not supported; refreshing sources cannot turn it into a direct download.`
+              : `${p.site}: no reusable source in player metadata (${p.status}). Network observation also found no supported file. A successful download has not been verified.`;
+        }
       } catch (error) {
         status.textContent = String(error.message || error);
       } finally {

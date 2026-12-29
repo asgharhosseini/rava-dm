@@ -54,6 +54,9 @@ const base = `http://127.0.0.1:${server.address().port}`;
 const extensionPath = path.resolve("extensions/dist/chromium");
 let context;
 const checks = [];
+const extensionVersion = JSON.parse(
+  await readFile("extensions/identity.json", "utf8"),
+).version;
 try {
   context = await chromium.launchPersistentContext(path.join(root, "profile"), {
     channel: "chromium",
@@ -194,7 +197,7 @@ try {
     "A simulated legacy boolean/invalidated overlay plus an actual worker restart is repaired by opening the toolbar panel: live script reinjection hides stale overlays and restores resource-timing sources without navigation",
   );
   await page.screenshot({
-    path: "docs/qa/media-blob-browser-0.4.1.png",
+    path: `docs/qa/media-blob-browser-${extensionVersion}.png`,
     animations: "disabled",
   });
   await page.goto(`${base}/new-page`);
@@ -214,7 +217,7 @@ try {
     "Navigation clears prior page media, avoiding stale video selection",
   );
   const report = {
-    extensionVersion: "0.4.1",
+    extensionVersion,
     browser: "isolated real Chromium",
     native: "mocked explicitly; actual media transfer in Rust integration",
     media: "locally generated silent WebM only",
@@ -222,7 +225,7 @@ try {
     passed: true,
   };
   await writeFile(
-    "docs/qa/media-browser-result-0.4.1.json",
+    `docs/qa/media-browser-result-${extensionVersion}.json`,
     JSON.stringify(report, null, 2) + "\n",
   );
   console.log(JSON.stringify(report, null, 2));
