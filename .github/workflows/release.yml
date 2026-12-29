@@ -53,6 +53,7 @@ jobs:
         with:
           key: release-${{ matrix.target }}
       - run: npm ci
+      - run: npm run extension:build
       - run: npm test
       - run: npm run cargo -- test -p rava-core --locked
       - run: npm run cargo -- test -p rava-desktop --locked

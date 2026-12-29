@@ -31,6 +31,7 @@ jobs:
         with:
           key: release-universal-apple-darwin
       - run: npm ci
+      - run: npm run extension:build
       - run: npm test
       - run: npm run cargo -- test -p rava-core --locked
       - run: npm run cargo -- build -p rava-native -p rava-cli --locked

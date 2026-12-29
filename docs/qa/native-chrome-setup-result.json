@@ -1,0 +1,13 @@
+{
+  "platform": "Windows WebView2",
+  "mocked": false,
+  "checks": [
+    "First-launch native consent dialog appears",
+    "Backend rejects consent=false before any extension copy/registration",
+    "Later saves a persistent 24-hour snooze",
+    "Never saves a persistent choice; manual entry can reopen setup",
+    "No extension files or native registration config created when declining"
+  ],
+  "approvedPreparationTested": false,
+  "passed": true
+}

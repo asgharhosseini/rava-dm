@@ -1,0 +1,12 @@
+{
+  "appVersion": "0.5.0",
+  "build": "Local signed NSIS from source 5ecb312; independently compiled public artifacts may differ",
+  "installedSha256": "833f752e0514c773764e94f5fba1e6198c7d6d8b056984ac8ced32304a7d4de6",
+  "bundledExtensionVersion": "0.4.1",
+  "existingJobsPreserved": 5,
+  "settingsPreserved": true,
+  "existingChromeExtensionUnchangedBeforeLaunch": true,
+  "actualPersianConsentDialogObserved": true,
+  "installationChoiceClickedByAutomation": false,
+  "passed": true
+}

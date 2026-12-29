@@ -60,6 +60,9 @@ try {
   assert.equal(await exists(path.join(root, "native-host.json")), false);
   await page.screenshot({ path: "docs/qa/native-chrome-setup-consent.png" });
   await page.getByRole("button", { name: "Later", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Install Rava Connect for Chrome?" })
+    .waitFor({ state: "hidden" });
   let saved = JSON.parse(
     await readFile(path.join(root, "chrome-setup.json"), "utf8"),
   );
@@ -74,6 +77,9 @@ try {
   await page
     .getByRole("button", { name: "Don't ask again", exact: true })
     .click();
+  await page
+    .getByRole("dialog", { name: "Install Rava Connect for Chrome?" })
+    .waitFor({ state: "hidden" });
   saved = JSON.parse(
     await readFile(path.join(root, "chrome-setup.json"), "utf8"),
   );
