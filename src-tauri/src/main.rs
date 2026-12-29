@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod extension_setup;
 mod updater;
 
 use rava_core::{AddRequest, Download, Manager, Settings};
@@ -252,6 +253,10 @@ fn main() {
             open_folder,
             open_external,
             register_browser_host,
+            extension_setup::extension_setup_status,
+            extension_setup::extension_setup_dismiss,
+            extension_setup::extension_setup_prepare,
+            extension_setup::extension_setup_open,
             updater::check_update,
             updater::install_update,
             updater::cancel_update

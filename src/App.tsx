@@ -50,6 +50,7 @@ import {
 import { api, isDesktop } from "./api";
 import { Updater } from "./Updater";
 import { DownloadPreview } from "./DownloadPreview";
+import { ExtensionSetup } from "./ExtensionSetup";
 import { translator, type TranslationKey } from "./i18n";
 import type { Intake, Settings, Snapshot, Status } from "./types";
 import { bytes, hostname, percent, remaining } from "./utils";
@@ -91,6 +92,8 @@ export default function App() {
     version: "0.3.0",
   });
   const [view, setView] = useState<View>("all");
+  const [extensionSetup, setExtensionSetup] = useState(false);
+  const setupDone = useCallback(() => setExtensionSetup(false), []);
   const [category, setCategory] = useState<string | null>(null);
   const [queue, setQueue] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -874,11 +877,27 @@ export default function App() {
             }}
           />
         ) : view === "extensions" ? (
-          <ExtensionsView t={t} />
+          <>
+            <button
+              className="button primary"
+              onClick={() => setExtensionSetup(true)}
+            >
+              {localLanguage === "fa"
+                ? "نصب افزونهٔ کروم"
+                : "Set up Chrome extension"}
+            </button>
+            <ExtensionsView t={t} />
+          </>
         ) : (
           <AboutView t={t} version={data.version} run={run} />
         )}
       </main>
+      <ExtensionSetup
+        language={localLanguage}
+        ready={connection === "online"}
+        manual={extensionSetup}
+        onManualDone={setupDone}
+      />
       {addOpen && (
         <AddDialog
           t={t}

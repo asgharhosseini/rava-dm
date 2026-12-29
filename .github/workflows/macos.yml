@@ -5,7 +5,7 @@ on:
       tag:
         description: Existing release tag to receive macOS assets
         required: true
-        default: v0.4.0
+        default: v0.5.0
       runner:
         description: Standard macOS runner pool
         type: choice

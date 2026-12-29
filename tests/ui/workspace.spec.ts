@@ -593,3 +593,96 @@ test("Persian review supports scheduling, validation and keyboard cancellation",
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.locator(".download-row")).toHaveCount(0);
 });
+
+test("Chrome setup requires consent and explains the final browser step", async ({
+  page,
+}) => {
+  await mockEngine(page, false);
+  await page.addInitScript(() => {
+    const w = window as any;
+    const original = w.__TAURI_INTERNALS__.invoke;
+    w.setupCalls = [];
+    w.__TAURI_INTERNALS__.invoke = async (command: string, args: any) => {
+      if (command.startsWith("extension_setup_"))
+        w.setupCalls.push({ command, args });
+      if (command === "extension_setup_status")
+        return { should_prompt: true, chrome_available: true };
+      if (command === "extension_setup_prepare")
+        return "C:\\Rava\\Extensions\\Chrome";
+      if (
+        command === "extension_setup_dismiss" ||
+        command === "extension_setup_open"
+      )
+        return;
+      return original(command, args);
+    };
+  });
+  await page.goto("/");
+  const dialog = page.getByRole("dialog", {
+    name: "Install Rava Connect for Chrome?",
+  });
+  await dialog.waitFor();
+  expect(
+    await page.evaluate(() =>
+      (window as any).setupCalls.some(
+        (c: any) => c.command === "extension_setup_prepare",
+      ),
+    ),
+  ).toBe(false);
+  await dialog.getByRole("button", { name: "Later", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const calls = await page.evaluate(() => (window as any).setupCalls);
+  expect(
+    calls.some(
+      (c: any) =>
+        c.command === "extension_setup_dismiss" && c.args.decision === "later",
+    ),
+  ).toBe(true);
+  expect(calls.some((c: any) => c.command === "extension_setup_prepare")).toBe(
+    false,
+  );
+  await page
+    .getByRole("button", { name: "Browser extension", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Set up Chrome extension", exact: true })
+    .click();
+  await dialog
+    .getByRole("button", { name: "Don't ask again", exact: true })
+    .click();
+  expect(
+    await page.evaluate(() =>
+      (window as any).setupCalls.some(
+        (c: any) =>
+          c.command === "extension_setup_dismiss" &&
+          c.args.decision === "never",
+      ),
+    ),
+  ).toBe(true);
+  expect(
+    await page.evaluate(() =>
+      (window as any).setupCalls.some(
+        (c: any) => c.command === "extension_setup_prepare",
+      ),
+    ),
+  ).toBe(false);
+  await page
+    .getByRole("button", { name: "Set up Chrome extension", exact: true })
+    .click();
+  await dialog
+    .getByRole("button", { name: "Yes, prepare installation", exact: true })
+    .click();
+  await expect(dialog.getByLabel("Extension folder")).toHaveValue(
+    "C:\\Rava\\Extensions\\Chrome",
+  );
+  await expect(dialog).toContainText("Load unpacked");
+  expect(
+    await page.evaluate(() =>
+      (window as any).setupCalls.some(
+        (c: any) =>
+          c.command === "extension_setup_prepare" && c.args.consent === true,
+      ),
+    ),
+  ).toBe(true);
+  await page.screenshot({ path: "docs/qa/chrome-setup-guide.png" });
+});

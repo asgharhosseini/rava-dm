@@ -11,6 +11,16 @@ import { links } from "./types";
 
 export const isDesktop = () => "__TAURI_INTERNALS__" in window;
 export const api = {
+  extensionSetupStatus: () =>
+    invoke<{ should_prompt: boolean; chrome_available: boolean }>(
+      "extension_setup_status",
+    ),
+  extensionSetupDismiss: (decision: "later" | "never") =>
+    invoke<void>("extension_setup_dismiss", { decision }),
+  extensionSetupPrepare: () =>
+    invoke<string>("extension_setup_prepare", { consent: true }),
+  extensionSetupOpen: (target: "chrome" | "folder") =>
+    invoke<void>("extension_setup_open", { target }),
   snapshot: () => invoke<Snapshot>("snapshot"),
   add: (request: AddRequest) => invoke<Intake>("add_download", { request }),
   preview: (request: AddRequest) =>
