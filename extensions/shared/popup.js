@@ -36,7 +36,7 @@ $("add-form").addEventListener("submit", (event) => {
   void busy(button, async () => {
     const result = await request({ type: "add", url: $("url").value.trim() });
     report(
-      `Queued: ${result.filename}\nOpen the desktop app to start transferring.`,
+      `Waiting for your confirmation in Rava: ${result.filename}`,
     );
     $("url").value = "";
   });

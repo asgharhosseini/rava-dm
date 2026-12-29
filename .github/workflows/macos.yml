@@ -5,7 +5,7 @@ on:
       tag:
         description: Existing release tag to receive macOS assets
         required: true
-        default: v0.1.0-alpha.1
+        default: v0.3.0
       runner:
         description: Standard macOS runner pool
         type: choice
@@ -36,9 +36,12 @@ jobs:
       - run: npm run cargo -- build -p rava-native -p rava-cli --locked
       - run: npm run test:native
       - run: npm run extension:build
+      - run: npm run extension:package:chrome
       - run: npm run desktop:build -- --target universal-apple-darwin --bundles dmg,app
         env:
           APPLE_SIGNING_IDENTITY: "-"
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
       - run: npm run release:package
       - uses: actions/upload-artifact@v4
         with:

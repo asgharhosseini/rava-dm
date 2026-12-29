@@ -3004,7 +3004,7 @@ dependencies = [
 
 [[package]]
 name = "rava-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3015,13 +3015,14 @@ dependencies = [
 
 [[package]]
 name = "rava-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "axum",
  "directories",
  "fs2",
  "futures-util",
+ "percent-encoding",
  "reqwest 0.12.28",
  "rusqlite",
  "serde",
@@ -3036,7 +3037,7 @@ dependencies = [
 
 [[package]]
 name = "rava-desktop"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "rava-core",
  "serde",
@@ -3053,7 +3054,7 @@ dependencies = [
 
 [[package]]
 name = "rava-native"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "rava-core",

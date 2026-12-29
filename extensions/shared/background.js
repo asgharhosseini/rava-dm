@@ -1,5 +1,10 @@
 import { HOST, validUrl, normalizeLinks } from "./protocol.js";
-import { excluded, captureDownload, mediaCandidate } from "./capture.js";
+import {
+  excluded,
+  captureDownload,
+  mediaCandidate,
+  awaitReview,
+} from "./capture.js";
 
 const browserApi = globalThis.browser ?? globalThis.chrome;
 const inFlight = new Set();
@@ -54,13 +59,18 @@ async function add(url, context = {}) {
     throw new Error(
       "Only HTTP and HTTPS links without credentials are supported.",
     );
-  const message = { type: "add", url };
+  const support = await native({ type: "ping" });
+  if (!support.capabilities?.includes("download-preview-v1"))
+    throw new Error(
+      "Update the Rava desktop app to 0.3.0 to review downloads before starting.",
+    );
+  const message = { type: "prepare", url, capture: context.capture === true };
   if (validUrl(context.referer)) message.referer = context.referer;
   const result = await native(message);
   await browserApi.action.setBadgeBackgroundColor({ color: "#147d64" });
   await browserApi.action.setBadgeText({ text: "✓" });
   await browserApi.storage.local.set({
-    lastResult: `Queued: ${result.filename}`,
+    lastResult: "Open Rava to review and confirm the download.",
   });
   return result;
 }
@@ -83,6 +93,7 @@ async function pageLinks(tabId) {
 }
 
 browserApi.runtime.onInstalled.addListener(async () => {
+  browserApi.alarms.create("rava-review-recovery", { periodInMinutes: 0.5 });
   const state = await browserApi.storage.local.get("capture");
   if (state.capture === undefined)
     await browserApi.storage.local.set(defaultState);
@@ -196,15 +207,83 @@ browserApi.downloads.onCreated.addListener(async (item) => {
   )
     return;
   inFlight.add(item.id);
+  let succeeded = false;
   try {
-    await captureDownload(browserApi.downloads, item, (current) =>
-      add(current.finalUrl || current.url, { referer: current.referrer }),
-    );
+    await saveHold(item.id, {
+      expires_at: Math.floor(Date.now() / 1000) + 130,
+    });
+    await captureDownload(browserApi.downloads, item, async (current) => {
+      const ticket = await add(current.finalUrl || current.url, {
+        referer: current.referrer,
+        capture: true,
+      });
+      await saveHold(item.id, { id: ticket.id, expires_at: ticket.expires_at });
+      return awaitReview(native, ticket);
+    });
+    succeeded = true;
   } catch (error) {
     await browserApi.storage.local.set({
       lastResult: `Browser download retained: ${String(error.message || error)}`,
     });
   } finally {
     inFlight.delete(item.id);
+    if (succeeded) await saveHold(item.id, null);
+    else void recover();
   }
 });
+
+// Persist only held download/request IDs until the confirmation transaction
+// finishes. The alarm recovers browser pauses after a worker/browser restart.
+let holds = {};
+const holdsReady = browserApi.storage.local.get("captureHolds").then((s) => {
+  holds = s.captureHolds || {};
+});
+let persistence = Promise.resolve();
+async function saveHold(id, value) {
+  await holdsReady;
+  if (value) holds[id] = value;
+  else delete holds[id];
+  persistence = persistence
+    .catch(() => {})
+    .then(() => browserApi.storage.local.set({ captureHolds: { ...holds } }));
+  await persistence;
+}
+async function recover() {
+  await holdsReady;
+  for (const [id, hold] of Object.entries(holds)) {
+    if (inFlight.has(Number(id)) || Date.now() / 1000 < hold.expires_at)
+      continue;
+    try {
+      const [download] = await browserApi.downloads.search({ id: Number(id) });
+      if (hold.id) {
+        const state = await native({ type: "status", id: hold.id });
+        if (state.state === "activated") {
+          if (download?.state === "in_progress")
+            await browserApi.downloads.cancel(Number(id));
+        } else if (
+          state.state === "committed" &&
+          download?.state === "interrupted" &&
+          download.error === "USER_CANCELED"
+        ) {
+          await native({ type: "activate", id: hold.id });
+        } else {
+          await native({ type: "abort", id: hold.id });
+          if (download?.state === "in_progress" && download.paused)
+            await browserApi.downloads.resume(Number(id));
+        }
+      } else if (download?.state === "in_progress" && download.paused)
+        await browserApi.downloads.resume(Number(id));
+      await saveHold(id, null);
+    } catch {
+      /* Keep the hold for another retry; never guess activation state. */
+    }
+  }
+}
+browserApi.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === "rava-review-recovery") void recover();
+});
+browserApi.runtime.onStartup.addListener(() => {
+  browserApi.alarms.create("rava-review-recovery", { periodInMinutes: 0.5 });
+  void recover();
+});
+void recover();

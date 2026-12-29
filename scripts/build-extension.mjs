@@ -20,6 +20,7 @@ const common = {
     "activeTab",
     "scripting",
     "webRequest",
+    "alarms",
   ],
   host_permissions: ["http://*/*", "https://*/*"],
   content_scripts: [
@@ -61,7 +62,7 @@ for (const browser of ["chromium", "firefox"]) {
     ).replaceAll("export ", "");
     const background = (
       await readFile(path.join(root, "extensions/shared/background.js"), "utf8")
-    ).replace(/^import .*?;\r?\n/gm, "");
+    ).replace(/^import[\s\S]*?from\s+["'][^"']+["'];\r?\n/gm, "");
     const capture = (
       await readFile(path.join(root, "extensions/shared/capture.js"), "utf8")
     ).replaceAll("export ", "");

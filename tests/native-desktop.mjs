@@ -19,7 +19,9 @@ const output = path.join(root, "downloads");
 const data = Buffer.alloc(3 * 1024 * 1024 + 17);
 for (let i = 0; i < data.length; i++) data[i] = i % 251;
 const expected = createHash("sha256").update(data).digest("hex");
+let getRequests = 0;
 const server = createServer((request, response) => {
+  if (request.method === "GET") getRequests++;
   const range = request.headers.range?.match(/^bytes=(\d+)-(\d+)$/);
   const start = range ? Number(range[1]) : 0;
   const end = range ? Number(range[2]) : data.length - 1;
@@ -49,12 +51,15 @@ const server = createServer((request, response) => {
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const url = `http://127.0.0.1:${server.address().port}`;
+const debuggerReservation = createServer();
+await new Promise((r) => debuggerReservation.listen(0, "127.0.0.1", r));
+const debugPort = debuggerReservation.address().port;
+await new Promise((r) => debuggerReservation.close(r));
 const env = {
   ...process.env,
   RAVA_DATA_DIR: root,
   WEBVIEW2_USER_DATA_FOLDER: path.join(root, "webview"),
-  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
-    "--remote-debugging-port=9223 --remote-debugging-address=127.0.0.1",
+  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugPort} --remote-debugging-address=127.0.0.1`,
 };
 const app = spawn(path.join(binaryDirectory, "rava.exe"), [], {
   env,
@@ -70,7 +75,7 @@ try {
   let ready = false;
   for (let attempt = 0; attempt < 100; attempt++) {
     try {
-      if ((await fetch("http://127.0.0.1:9223/json/version")).ok) {
+      if ((await fetch(`http://127.0.0.1:${debugPort}/json/version`)).ok) {
         ready = true;
         break;
       }
@@ -82,7 +87,7 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   assert.ok(ready, `WebView2 debug endpoint did not become ready. ${stderr}`);
-  browser = await chromium.connectOverCDP("http://127.0.0.1:9223");
+  browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`);
   const context = browser.contexts()[0];
   let page;
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -98,7 +103,10 @@ try {
       { command, args },
     );
   const initial = await invoke("snapshot");
-  assert.equal(initial.version, JSON.parse(await readFile("package.json", "utf8")).version);
+  assert.equal(
+    initial.version,
+    JSON.parse(await readFile("package.json", "utf8")).version,
+  );
   await invoke("save_settings", {
     settings: {
       ...initial.settings,
@@ -113,7 +121,26 @@ try {
   await page
     .getByLabel("Download links", { exact: true })
     .fill(`${url}/native-transfer-fixture.bin`);
-  await page.getByRole("button", { name: "Add to downloads" }).click();
+  await page
+    .getByRole("button", { name: "Review download", exact: true })
+    .click();
+  await page
+    .getByRole("heading", { name: "Review download", exact: true })
+    .waitFor();
+  await page.locator(".preview-size").filter({ hasText: "MB" }).waitFor();
+  assert.equal((await invoke("snapshot")).downloads.length, 0);
+  assert.equal(
+    getRequests,
+    0,
+    "No file body can be requested before confirmation",
+  );
+  await page.screenshot({
+    path: "docs/qa/native-download-review.png",
+    animations: "disabled",
+  });
+  await page
+    .getByRole("button", { name: "Confirm download", exact: true })
+    .click();
   let snapshot;
   async function waitComplete(count) {
     for (let attempt = 0; attempt < 150; attempt++) {
@@ -142,7 +169,10 @@ try {
   const messages = [];
   host.stdout.on("data", (bytes) => messages.push(bytes));
   const message = Buffer.from(
-    JSON.stringify({ type: "add", url: `${url}/browser-intake-fixture.bin` }),
+    JSON.stringify({
+      type: "prepare",
+      url: `${url}/browser-intake-fixture.bin`,
+    }),
   );
   const header = Buffer.alloc(4);
   header.writeUInt32LE(message.length);
@@ -154,6 +184,14 @@ try {
   assert.equal(code, 0);
   const response = JSON.parse(Buffer.concat(messages).subarray(4).toString());
   assert.equal(response.ok, true);
+  assert.equal(response.state, "awaiting");
+  await page
+    .getByRole("heading", { name: "Review download", exact: true })
+    .waitFor();
+  assert.equal((await invoke("snapshot")).downloads.length, 1);
+  await page
+    .getByRole("button", { name: "Confirm download", exact: true })
+    .click();
   await waitComplete(2);
   for (const job of snapshot.downloads) {
     assert.equal(job.sha256, expected);

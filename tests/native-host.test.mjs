@@ -53,14 +53,23 @@ async function send(messages, caller = origin) {
   return { code, responses, stderr: Buffer.concat(errors).toString() };
 }
 
-test("native protocol frames multiple messages and durably queues before ACK", async () => {
+test("native protocol persists review requests without starting a download", async () => {
   const { code, responses } = await send([
     { type: "ping" },
-    { type: "add", url: "https://example.com/fixture.zip" },
+    { type: "prepare", url: "https://example.com/fixture.zip", capture: true },
   ]);
   assert.equal(code, 0);
   assert.equal(responses[0].ok, true);
-  assert.equal(responses[1].state, "queued");
+  assert.equal(responses[1].state, "awaiting");
+  assert.ok(responses[0].capabilities.includes("download-preview-v1"));
+  const transitions = await send([
+    { type: "status", id: responses[1].id },
+    { type: "commit", id: responses[1].id },
+    { type: "abort", id: responses[1].id },
+  ]);
+  assert.equal(transitions.responses[0].state, "awaiting");
+  assert.equal(transitions.responses[1].ok, false);
+  assert.equal(transitions.responses[2].state, "declined");
   const jobs = JSON.parse(
     execFileSync(path.join(bin, `rava-cli${suffix}`), ["list"], {
       env,
@@ -68,20 +77,23 @@ test("native protocol frames multiple messages and durably queues before ACK", a
       windowsHide: true,
     }),
   );
-  assert.ok(jobs.some((job) => job.id === responses[1].id));
+  assert.equal(jobs.length, 0);
 });
 test("duplicate URLs, unknown fields, unknown commands and unsafe schemes fail closed", async () => {
+  await send([{ type: "prepare", url: "https://example.com/duplicate.zip" }]);
   const { responses } = await send([
-    { type: "add", url: "https://example.com/fixture.zip" },
-    { type: "add", url: "file:///C:/Windows/win.ini" },
+    { type: "prepare", url: "https://example.com/duplicate.zip" },
+    { type: "prepare", url: "file:///C:/Windows/win.ini" },
     {
-      type: "add",
+      type: "prepare",
       url: "https://example.com/new.zip",
       directory: "C:/Windows",
     },
     { type: "execute", command: "anything" },
+    { type: "add", url: "https://example.com/legacy.zip" },
   ]);
-  assert.equal(responses.length, 4);
+  assert.equal(responses.length, 5);
+  assert.match(responses[4].error, /Update Rava Connect/);
   assert.ok(responses.every((response) => response.ok === false));
 });
 test("unregistered extension origin is rejected before receiving messages", async () => {

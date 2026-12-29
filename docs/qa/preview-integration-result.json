@@ -1,0 +1,15 @@
+{
+  "platform": "Windows x64",
+  "mocked": false,
+  "media": "locally generated silent WebM and text bytes",
+  "checks": [
+    "Real 0.3.0 capability handshake through dedicated native host",
+    "Video button opens real desktop review; choosing queue keeps it paused",
+    "Browser remains paused before approval, then cancels and transfers byte-exact selected file",
+    "Desktop cancellation resumes real Chrome download with no Rava job",
+    "Controlled fixture expiry closes review and resumes real Chrome transfer",
+    "Injected native failure resumes real browser transfer",
+    "Excluded host bypasses native capture"
+  ],
+  "passed": true
+}

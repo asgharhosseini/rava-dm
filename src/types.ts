@@ -36,6 +36,8 @@ export interface Download {
   expected_sha256: string | null;
   referer: string | null;
   user_agent: string | null;
+  connection_limit?: number | null;
+  speed_limit_kib?: number | null;
 }
 export interface Settings {
   download_dir: string;
@@ -46,6 +48,9 @@ export interface Settings {
   categorize: boolean;
   theme: "system" | "light" | "dark";
   language: "en" | "fa";
+  last_download_dir?: string | null;
+  last_queue?: string;
+  saved_queues?: string[];
 }
 export interface AddRequest {
   url: string;
@@ -55,11 +60,41 @@ export interface AddRequest {
   start_at?: number;
   paused?: boolean;
   expected_sha256?: string;
+  referer?: string;
+  user_agent?: string;
+  connection_limit?: number;
+  speed_limit_kib?: number;
+}
+export interface Intake {
+  id: string;
+  request: AddRequest;
+  capture: boolean;
+  state:
+    "awaiting" | "ready" | "committed" | "activated" | "declined" | "expired";
+  created_at: number;
+  expires_at: number;
+  download_id: string | null;
+  remember: boolean;
+}
+export interface PreviewInfo {
+  filename: string;
+  size: number | null;
+  mime: string | null;
+  final_url: string;
+  warning: string | null;
+  directory: string;
+  category: string;
+}
+export interface DestinationCheck {
+  path: string;
+  available: number | null;
+  exists: boolean;
 }
 export interface Snapshot {
   downloads: Download[];
   settings: Settings;
   version: string;
+  pending?: Intake[];
 }
 export const links = {
   github: "https://github.com/asgharhosseini",

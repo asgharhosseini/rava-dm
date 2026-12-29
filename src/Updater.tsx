@@ -38,7 +38,11 @@ export function Updater({ language }: { language: "en" | "fa" }) {
       try {
         const found = await invoke<Update | null>("check_update");
         setUpdate(found);
-        if (found && (manual || deferred.current !== found.version))
+        if (
+          found &&
+          (manual || deferred.current !== found.version) &&
+          (manual || !document.querySelector(".modal-backdrop"))
+        )
           setOpen(true);
         if (!found && manual)
           setMessage(

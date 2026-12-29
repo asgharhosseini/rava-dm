@@ -87,6 +87,70 @@ html[data-theme="dark"] {
 .update-action {
   margin: 12px 0;
 }
+.preview-form {
+  padding-top: 20px;
+}
+.preview-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.preview-summary > div {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 4px;
+}
+.preview-summary strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preview-summary > div > span,
+.preview-meta {
+  color: var(--muted);
+  font-size: 11px;
+}
+.preview-size {
+  white-space: nowrap;
+  font-weight: 600;
+}
+.preview-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0;
+}
+.preview-hold {
+  background: var(--green-wash);
+  color: var(--green);
+  padding: 10px 12px;
+  border-radius: 8px;
+  line-height: 1.7;
+  margin-block: 12px;
+}
+.preview-path {
+  display: grid;
+  gap: 6px;
+  background: var(--hover);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  margin-top: 18px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.preview-path code {
+  color: var(--text);
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  line-height: 1.7;
+}
+.preview-form .checkbox-row {
+  margin-block: 13px;
+}
 body {
   margin: 0;
 }

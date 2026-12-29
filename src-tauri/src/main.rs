@@ -15,6 +15,7 @@ struct Snapshot {
     downloads: Vec<Download>,
     settings: Settings,
     version: &'static str,
+    pending: Vec<rava_core::Intake>,
 }
 
 #[tauri::command]
@@ -23,12 +24,69 @@ async fn snapshot(engine: State<'_, Engine>) -> CommandResult<Snapshot> {
         downloads: engine.list().await,
         settings: engine.settings().map_err(|e| e.to_string())?,
         version: env!("CARGO_PKG_VERSION"),
+        pending: engine.pending().map_err(|e| e.to_string())?,
     })
 }
 
 #[tauri::command]
-async fn add_download(engine: State<'_, Engine>, request: AddRequest) -> CommandResult<Download> {
-    engine.add(request).await.map_err(|e| e.to_string())
+async fn add_download(
+    engine: State<'_, Engine>,
+    request: AddRequest,
+) -> CommandResult<rava_core::Intake> {
+    engine.prepare(request).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn preview_download(
+    engine: State<'_, Engine>,
+    request: AddRequest,
+) -> CommandResult<rava_core::PreviewInfo> {
+    let settings = engine.settings().map_err(|e| e.to_string())?;
+    rava_core::preview_metadata(&request, &settings)
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn check_destination(
+    engine: State<'_, Engine>,
+    directory: std::path::PathBuf,
+    filename: String,
+    size: Option<u64>,
+) -> CommandResult<rava_core::DestinationCheck> {
+    let reserved = engine
+        .list()
+        .await
+        .iter()
+        .any(|d| d.directory == directory && d.filename == filename);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut result = rava_core::check_destination(&directory, &filename, size, false)
+            .map_err(|e| e.to_string())?;
+        result.exists |= reserved;
+        Ok(result)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn confirm_intake(
+    engine: State<'_, Engine>,
+    id: String,
+    request: AddRequest,
+    remember: bool,
+    size: Option<u64>,
+) -> CommandResult<rava_core::Intake> {
+    let engine = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine
+            .confirm(&id, request, remember, size)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+fn decline_intake(engine: State<'_, Engine>, id: String) -> CommandResult<rava_core::Intake> {
+    engine.decline(&id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -184,6 +242,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             snapshot,
             add_download,
+            preview_download,
+            check_destination,
+            confirm_intake,
+            decline_intake,
             control_download,
             replace_url,
             save_settings,

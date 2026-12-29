@@ -5,7 +5,129 @@ import {
   excluded,
   parseSites,
   mediaCandidate,
+  awaitReview,
 } from "../shared/capture.js";
+
+test("capture waits for UI approval and cancels Chrome before activation", async () => {
+  const events = [];
+  const native = async (message) => {
+    events.push(message.type);
+    return { state: message.type === "status" ? "ready" : "committed" };
+  };
+  const api = {
+    pause: async () => events.push("pause"),
+    search: async () => [{ state: "in_progress", paused: true }],
+    cancel: async () => events.push("browser-cancel"),
+    resume: async () => events.push("resume"),
+  };
+  await captureDownload(api, { id: 1 }, () =>
+    awaitReview(
+      native,
+      { id: "ticket", expires_at: 100 },
+      async () => {},
+      () => 0,
+    ),
+  );
+  assert.deepEqual(events, [
+    "pause",
+    "status",
+    "commit",
+    "browser-cancel",
+    "activate",
+  ]);
+});
+
+test("cancelled or expired review aborts intake and resumes the browser", async () => {
+  for (const declined of [true, false]) {
+    let time = 0;
+    const events = [];
+    const native = async (message) => {
+      events.push(message.type);
+      return { state: declined ? "declined" : "awaiting" };
+    };
+    const api = {
+      pause: async () => {},
+      search: async () => [{ state: "in_progress", paused: true }],
+      cancel: async () => events.push("browser-cancel"),
+      resume: async () => events.push("resume"),
+    };
+    await assert.rejects(
+      captureDownload(api, { id: 1 }, () =>
+        awaitReview(
+          native,
+          { id: "ticket", expires_at: 1 },
+          async (ms) => {
+            time += ms;
+          },
+          () => time,
+        ),
+      ),
+    );
+    assert(events.includes("abort"));
+    assert.equal(events.at(-1), "resume");
+    assert(!events.includes("browser-cancel"));
+    assert(!events.includes("activate"));
+  }
+});
+
+test("Chrome cancellation failure rolls back the saved handoff before resuming", async () => {
+  const events = [];
+  const native = async (m) => {
+    events.push(m.type);
+    return { state: m.type === "status" ? "ready" : "declined" };
+  };
+  await assert.rejects(
+    captureDownload(
+      {
+        pause: async () => {},
+        search: async () => [{ state: "in_progress", paused: true }],
+        cancel: async () => {
+          throw Error("failure");
+        },
+        resume: async () => events.push("resume"),
+      },
+      { id: 1 },
+      () =>
+        awaitReview(
+          native,
+          { id: "ticket", expires_at: 100 },
+          async () => {},
+          () => 0,
+        ),
+    ),
+  );
+  assert.deepEqual(events, ["status", "commit", "abort", "resume"]);
+});
+
+test("activation failure retains confirmed link for recovery without resuming a cancelled browser item", async () => {
+  const events = [];
+  const native = async (m) => {
+    events.push(m.type);
+    if (m.type === "activate") throw Error("host offline");
+    return { state: "ready" };
+  };
+  await assert.rejects(
+    captureDownload(
+      {
+        pause: async () => {},
+        search: async () => [{ state: "in_progress", paused: true }],
+        cancel: async () => events.push("browser-cancel"),
+        resume: async () => events.push("resume"),
+      },
+      { id: 1 },
+      () =>
+        awaitReview(
+          native,
+          { id: "ticket", expires_at: 100 },
+          async () => {},
+          () => 0,
+        ),
+    ),
+    /saved in Rava/,
+  );
+  assert(!events.includes("resume"));
+  assert.equal(events.filter((x) => x === "activate").length, 3);
+});
 
 test("capture cancels only after a paused file has durable acceptance", async () => {
   const events = [];

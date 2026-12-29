@@ -59,25 +59,85 @@ export function mediaCandidate(details) {
 export async function captureDownload(api, item, accept) {
   let paused = false;
   let accepted = false;
+  let cancelled = false;
+  let handoff;
   try {
     await api.pause(item.id);
     paused = true;
     const [current] = await api.search({ id: item.id });
     if (!current || current.state !== "in_progress" || !current.paused) return;
-    await accept(current);
+    handoff = await accept(current);
     accepted = true;
     try {
       await api.cancel(item.id);
+      cancelled = true;
     } catch {
+      if (handoff?.rollback) {
+        const result = await handoff.rollback();
+        accepted = result?.state === "activated";
+        if (!accepted)
+          throw new Error(
+            "Browser handoff cancelled. The browser download will continue.",
+          );
+      }
       throw new Error(
         "Rava accepted the file, but Chrome could not cancel its paused transfer. Cancel that browser item manually.",
       );
     }
+    if (handoff?.finish) await handoff.finish();
   } finally {
-    if (paused && !accepted) {
+    if (paused && !accepted && !cancelled) {
       const [current] = await api.search({ id: item.id });
       if (current?.state === "in_progress" && current.paused)
         await api.resume(item.id);
     }
+  }
+}
+
+export async function awaitReview(
+  native,
+  ticket,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  clock = () => Date.now(),
+) {
+  try {
+    while (clock() < ticket.expires_at * 1000) {
+      const state = await native({ type: "status", id: ticket.id });
+      if (state.state === "ready") {
+        await native({ type: "commit", id: ticket.id });
+        return {
+          rollback: () => native({ type: "abort", id: ticket.id }),
+          finish: async () => {
+            let failure;
+            for (let attempt = 0; attempt < 3; attempt++) {
+              try {
+                return await native({ type: "activate", id: ticket.id });
+              } catch (error) {
+                failure = error;
+                await sleep(600);
+              }
+            }
+            throw new Error(
+              `The browser transfer stopped. Your confirmed link is saved in Rava for recovery. ${failure?.message || ""}`,
+            );
+          },
+        };
+      }
+      if (["declined", "expired"].includes(state.state))
+        throw new Error(
+          "Download was cancelled or the confirmation timed out.",
+        );
+      await sleep(800);
+    }
+    throw new Error(
+      "Confirmation timed out. The browser download will continue.",
+    );
+  } catch (error) {
+    try {
+      await native({ type: "abort", id: ticket.id });
+    } catch {
+      /* No activation has been requested, so no Rava transfer can start. */
+    }
+    throw error;
   }
 }

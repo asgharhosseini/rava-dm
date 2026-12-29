@@ -49,8 +49,9 @@ import {
 } from "./components";
 import { api, isDesktop } from "./api";
 import { Updater } from "./Updater";
+import { DownloadPreview } from "./DownloadPreview";
 import { translator, type TranslationKey } from "./i18n";
-import type { Settings, Snapshot, Status } from "./types";
+import type { Intake, Settings, Snapshot, Status } from "./types";
 import { bytes, hostname, percent, remaining } from "./utils";
 
 type View =
@@ -87,7 +88,7 @@ export default function App() {
   const [data, setData] = useState<Snapshot>({
     downloads: [],
     settings: initialSettings,
-    version: "0.2.0",
+    version: "0.3.0",
   });
   const [view, setView] = useState<View>("all");
   const [category, setCategory] = useState<string | null>(null);
@@ -109,11 +110,34 @@ export default function App() {
     localStorage.getItem("rava-language") === "fa" ? "fa" : "en",
   );
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [review, setReview] = useState<Intake | null>(null);
+  const dismissedIntakes = useRef(new Set<string>());
   const latestSpeed = useRef(0);
   const t = useMemo(() => translator(localLanguage), [localLanguage]);
   const desktop = isDesktop();
   const refresh = useCallback(() => setRefreshKey((n) => n + 1), []);
   const closeAdd = useCallback(() => setAddOpen(false), []);
+  const reviewDone = useCallback(() => {
+    if (review) dismissedIntakes.current.add(`${review.id}:${review.state}`);
+    setReview(null);
+    refresh();
+  }, [review, refresh]);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const pending = data.pending || [];
+      if (review && !pending.some((p) => p.id === review.id)) {
+        setReview(null);
+        return;
+      }
+      if (!review && !document.querySelector(".modal-backdrop")) {
+        const next = pending.find(
+          (p) => !dismissedIntakes.current.has(`${p.id}:${p.state}`),
+        );
+        if (next) setReview(next);
+      }
+    }, 250);
+    return () => clearInterval(timer);
+  }, [data.pending, review]);
   const closeDetail = useCallback(() => setDetailId(null), []);
   const closeConfirm = useCallback(() => setConfirmId(null), []);
 
@@ -205,7 +229,11 @@ export default function App() {
     0,
   );
   const queueNames = [
-    ...new Set(["Main queue", ...downloads.map((d) => d.queue)]),
+    ...new Set([
+      "Main queue",
+      ...(data.settings.saved_queues || []),
+      ...downloads.map((d) => d.queue),
+    ]),
   ];
   const visible = downloads.filter((job) => {
     const stateMatch =
@@ -857,9 +885,22 @@ export default function App() {
           onClose={closeAdd}
           onDone={() => {
             setAddOpen(false);
-            notify(t("added"));
+            notify(
+              localLanguage === "fa"
+                ? "لینک برای پیش‌نمایش آماده شد"
+                : "Link ready for review",
+            );
             refresh();
           }}
+        />
+      )}
+      {review && (
+        <DownloadPreview
+          key={review.id}
+          item={review}
+          settings={data.settings}
+          queues={queueNames}
+          done={reviewDone}
         />
       )}
       {detail && (

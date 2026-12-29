@@ -112,7 +112,7 @@
         if (video.mediaKeys)
           throw new Error("Protected video is not supported.");
         const result = await request({ type: "video-add", url: select.value });
-        status.textContent = `Queued: ${result.filename}. Open Rava to transfer.`;
+        status.textContent = `Review and confirm this download in Rava: ${result.filename}`;
       } catch (error) {
         status.textContent = String(error.message || error);
       } finally {

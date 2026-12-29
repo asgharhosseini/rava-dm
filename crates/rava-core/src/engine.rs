@@ -29,6 +29,24 @@ pub struct Manager {
 }
 
 impl Manager {
+    pub fn pending(&self) -> Result<Vec<crate::Intake>> {
+        self.store.pending_intakes()
+    }
+    pub fn prepare(&self, request: AddRequest) -> Result<crate::Intake> {
+        self.store.prepare_intake(request, false)
+    }
+    pub fn confirm(
+        &self,
+        id: &str,
+        request: AddRequest,
+        remember: bool,
+        size: Option<u64>,
+    ) -> Result<crate::Intake> {
+        self.store.confirm_intake(id, request, remember, size)
+    }
+    pub fn decline(&self, id: &str) -> Result<crate::Intake> {
+        self.store.change_intake(id, "abort")
+    }
     pub fn open(root: &Path) -> Result<Arc<Self>> {
         let store = Arc::new(Store::open(root)?);
         let lease = std::fs::OpenOptions::new()
@@ -122,7 +140,15 @@ impl Manager {
             state.active.insert(id.clone(), token.clone());
             state.samples.insert(id.clone(), (Instant::now(), baseline));
             let engine = self.clone();
-            let config = settings.clone();
+            let mut config = settings.clone();
+            if let Some(job) = state.jobs.iter().find(|j| j.id == id) {
+                if let Some(value) = job.connection_limit {
+                    config.connections = value;
+                }
+                if let Some(value) = job.speed_limit_kib {
+                    config.speed_limit_kib = value;
+                }
+            }
             tokio::spawn(async move {
                 let result = transfer::run(engine.clone(), &id, &config, token.clone()).await;
                 let mut state = engine.inner.lock().await;
@@ -262,7 +288,11 @@ impl Manager {
         self.store.settings()
     }
     pub fn save_settings(&self, settings: &Settings) -> Result<()> {
-        self.store.save_settings(settings)
+        let mut settings = settings.clone();
+        if self.store.settings()?.download_dir != settings.download_dir {
+            settings.last_download_dir = None;
+        }
+        self.store.save_settings(&settings)
     }
 
     pub(crate) async fn update(&self, id: &str, edit: impl FnOnce(&mut Download)) -> Result<()> {

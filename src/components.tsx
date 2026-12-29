@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { api, isDesktop } from "./api";
 import { translator, type TranslationKey } from "./i18n";
-import type { AddRequest, Download, Settings } from "./types";
+import type { Download, Settings } from "./types";
 import { bytes, hostname, parseUrls, remaining } from "./utils";
 
 export type T = ReturnType<typeof translator>;
@@ -124,70 +124,48 @@ export function AddDialog({
   onDone: () => void;
 }) {
   const [urls, setUrls] = useState("");
-  const [directory, setDirectory] = useState("");
-  const [filename, setFilename] = useState("");
-  const [queue, setQueue] = useState("Main queue");
-  const [startAt, setStartAt] = useState("");
-  const [paused, setPaused] = useState(false);
-  const [sha, setSha] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setError("");
-    if (!isDesktop()) {
-      setError(t("desktopRequired"));
-      return;
-    }
-    let values: string[];
-    try {
-      values = parseUrls(urls);
-    } catch (e) {
-      setError(t((e as Error).message as TranslationKey));
-      return;
-    }
-    const time = startAt
-      ? Math.floor(new Date(startAt).getTime() / 1000)
-      : undefined;
-    if (
-      time !== undefined &&
-      (!Number.isFinite(time) || time <= Date.now() / 1000)
-    ) {
-      setError(t("scheduleInvalid"));
-      return;
-    }
-    if (sha && !/^[a-f\d]{64}$/i.test(sha)) {
-      setError(t("shaInvalid"));
-      return;
-    }
-    setBusy(true);
-    const unsuccessful: string[] = [];
-    const errors: string[] = [];
-    for (const url of values) {
-      const request: AddRequest = { url, queue, paused, start_at: time };
-      if (directory.trim()) request.directory = directory.trim();
-      if (values.length === 1 && filename.trim())
-        request.filename = filename.trim();
-      if (sha) request.expected_sha256 = sha;
-      try {
-        await api.add(request);
-      } catch (e) {
-        unsuccessful.push(url);
-        errors.push(String(e));
-      }
-    }
-    setBusy(false);
-    if (unsuccessful.length) {
-      setUrls(unsuccessful.join("\n"));
-      setError(
-        `${unsuccessful.length < values.length ? t("partialAdd") + " " : ""}${[...new Set(errors)].join(" · ")}`,
-      );
-    } else onDone();
-  }
   return (
     <Modal title={t("newDownload")} onClose={onClose} t={t}>
-      <form onSubmit={submit} className="dialog-form">
+      <form
+        className="dialog-form"
+        onSubmit={async (event: FormEvent) => {
+          event.preventDefault();
+          setError("");
+          if (!isDesktop()) {
+            setError(t("desktopRequired"));
+            return;
+          }
+          let values: string[];
+          try {
+            values = parseUrls(urls);
+          } catch (e) {
+            setError(t((e as Error).message as TranslationKey));
+            return;
+          }
+          setBusy(true);
+          const failed: string[] = [];
+          const errors: string[] = [];
+          for (const url of values) {
+            try {
+              await api.add({ url });
+            } catch (e) {
+              failed.push(url);
+              errors.push(String(e));
+            }
+          }
+          setBusy(false);
+          if (failed.length) {
+            setUrls(failed.join("\n"));
+            setError(
+              (failed.length < values.length ? t("partialAdd") + " " : "") +
+                [...new Set(errors)].join(" · "),
+            );
+          } else onDone();
+        }}
+      >
         <div className="field-label-row">
           <label htmlFor="urls">{t("url")}</label>
           <button
@@ -225,82 +203,11 @@ export function AddDialog({
             }
           }}
         />
-        <label htmlFor="destination">{t("destination")}</label>
-        <div className="input-action">
-          <FolderOpen size={17} />
-          <input
-            id="destination"
-            dir="ltr"
-            value={directory}
-            onChange={(e) => setDirectory(e.target.value)}
-            placeholder={t("defaultDestination")}
-          />
-          <button
-            type="button"
-            onClick={async () => {
-              try {
-                const selected = await chooseDirectory();
-                if (selected) setDirectory(selected);
-              } catch (e) {
-                setError(String(e));
-              }
-            }}
-          >
-            {t("browse")}
-          </button>
-        </div>
-        <div className="form-grid">
-          <div>
-            <label htmlFor="queue">{t("queue")}</label>
-            <input
-              id="queue"
-              value={queue}
-              onChange={(e) => setQueue(e.target.value)}
-              required
-              maxLength={80}
-            />
-          </div>
-          <div>
-            <label htmlFor="schedule">{t("schedule")}</label>
-            <input
-              id="schedule"
-              type="datetime-local"
-              value={startAt}
-              onChange={(e) => setStartAt(e.target.value)}
-            />
-          </div>
-        </div>
-        <details className="advanced">
-          <summary>
-            {t("advanced")}
-            <ChevronDown size={16} />
-          </summary>
-          <label htmlFor="filename">{t("filename")}</label>
-          <input
-            id="filename"
-            value={filename}
-            onChange={(e) => setFilename(e.target.value)}
-            placeholder={t("filenameHint")}
-            maxLength={180}
-          />
-          <label htmlFor="checksum">{t("checksum")}</label>
-          <input
-            id="checksum"
-            dir="ltr"
-            value={sha}
-            onChange={(e) => setSha(e.target.value.trim())}
-            placeholder={t("checksumHint")}
-            maxLength={64}
-          />
-        </details>
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            checked={paused}
-            onChange={(e) => setPaused(e.target.checked)}
-          />
-          {t("startPaused")}
-        </label>
+        <p className="info-note">
+          {t("newDownload") === "New download"
+            ? "Review the filename, folder, queue and transfer options before starting."
+            : "پیش از شروع، نام فایل، مسیر، صف و تنظیمات دریافت را بررسی می‌کنید."}
+        </p>
         {error && (
           <div role="alert" className="form-error">
             {error}
@@ -320,8 +227,10 @@ export function AddDialog({
               <LoaderCircle className="spin" size={17} />
             ) : (
               <ArrowDownToLine size={17} />
-            )}
-            {t(busy ? "adding" : "addToQueue")}
+            )}{" "}
+            {t("newDownload") === "New download"
+              ? "Review download"
+              : "پیش‌نمایش دانلود"}
           </button>
         </footer>
       </form>

@@ -59,6 +59,10 @@ pub struct Download {
     pub expected_sha256: Option<String>,
     pub referer: Option<String>,
     pub user_agent: Option<String>,
+    #[serde(default)]
+    pub connection_limit: Option<usize>,
+    #[serde(default)]
+    pub speed_limit_kib: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,6 +76,9 @@ pub struct Settings {
     pub categorize: bool,
     pub theme: String,
     pub language: String,
+    pub last_download_dir: Option<PathBuf>,
+    pub last_queue: String,
+    pub saved_queues: Vec<String>,
 }
 
 impl Default for Settings {
@@ -88,6 +95,9 @@ impl Default for Settings {
             categorize: true,
             theme: "system".into(),
             language: "en".into(),
+            last_download_dir: None,
+            last_queue: "Main queue".into(),
+            saved_queues: vec!["Main queue".into()],
         }
     }
 }
@@ -99,6 +109,19 @@ impl Settings {
         }
         if !self.download_dir.is_absolute() {
             bail!("Choose an absolute download directory");
+        }
+        if self
+            .last_download_dir
+            .as_ref()
+            .is_some_and(|p| !p.is_absolute())
+            || self.saved_queues.len() > 100
+            || self
+                .saved_queues
+                .iter()
+                .chain(std::iter::once(&self.last_queue))
+                .any(|q| q.trim().is_empty() || q.len() > 80)
+        {
+            bail!("Invalid saved download preferences");
         }
         if !["system", "light", "dark"].contains(&self.theme.as_str()) {
             bail!("Invalid theme");
@@ -132,6 +155,8 @@ pub struct AddRequest {
     pub expected_sha256: Option<String>,
     pub referer: Option<String>,
     pub user_agent: Option<String>,
+    pub connection_limit: Option<usize>,
+    pub speed_limit_kib: Option<u64>,
 }
 
 pub fn validate_url(value: &str) -> Result<Url> {
@@ -198,6 +223,12 @@ pub fn category(filename: &str) -> &'static str {
 }
 
 pub fn make_download(request: AddRequest, settings: &Settings) -> Result<Download> {
+    if request
+        .connection_limit
+        .is_some_and(|n| !(1..=16).contains(&n))
+    {
+        bail!("Connections must be between 1 and 16");
+    }
     let url = validate_url(&request.url)?;
     if let Some(referer) = &request.referer {
         validate_url(referer)?;
@@ -223,13 +254,19 @@ pub fn make_download(request: AddRequest, settings: &Settings) -> Result<Downloa
             url.path_segments()
                 .and_then(|mut s| s.next_back())
                 .filter(|s| !s.is_empty())
-                .unwrap_or("download.bin")
-                .to_owned()
+                .map(|s| {
+                    percent_encoding::percent_decode_str(s)
+                        .decode_utf8_lossy()
+                        .into_owned()
+                })
+                .unwrap_or_else(|| "download.bin".into())
         });
     let filename = safe_filename(&name);
     let category = category(&filename).to_string();
     let directory = request.directory.unwrap_or_else(|| {
-        if settings.categorize {
+        if let Some(path) = &settings.last_download_dir {
+            path.clone()
+        } else if settings.categorize {
             settings.download_dir.join(&category)
         } else {
             settings.download_dir.clone()
@@ -272,5 +309,7 @@ pub fn make_download(request: AddRequest, settings: &Settings) -> Result<Downloa
         expected_sha256: request.expected_sha256.map(|v| v.to_lowercase()),
         referer: request.referer,
         user_agent: request.user_agent,
+        connection_limit: request.connection_limit,
+        speed_limit_kib: request.speed_limit_kib,
     })
 }

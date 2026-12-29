@@ -1,8 +1,10 @@
 # Rava Connect setup
 
+**0.3.0:** update both desktop and extension. Requests open the new [download review dialog](download-review.md). Native messaging stores a pending request, not a runnable download; Chrome remains paused during the 120-second review. The handoff commits/cancels/activates only after approval. Cancel, expired review or a pre-cancellation native failure resumes Chrome. Recovery alarms retain only held download/request IDs until the transaction resolves. Old extension messages are rejected safely with an upgrade instruction.
+
 Download the browser extension ZIP from [Rava releases](https://github.com/asgharhosseini/rava-dm/releases). Install Rava itself first. Node.js and Rust are only needed by developers, not by release users.
 
-**Chrome-only package:** [Rava Connect Chrome 0.2.1](https://github.com/asgharhosseini/rava-dm/releases/download/rava-connect-v0.2.1/Rava-Connect-Chrome-0.2.1.zip). Its `manifest.json` is at the ZIP root; select that extracted directory directly. [راهنمای فارسی نصب کروم](chrome-extension.fa.md).
+**Chrome-only package:** [Rava Connect Chrome 0.3.0](https://github.com/asgharhosseini/rava-dm/releases/download/v0.3.0/Rava-Connect-Chrome-0.3.0.zip). Its `manifest.json` is at the ZIP root; select that extracted directory directly. [راهنمای فارسی نصب کروم](chrome-extension.fa.md).
 
 The Chrome package has the stable ID `pflndnpfhbbcdhpfedfhcflboddfpojp`, maintained by a public manifest key. The key is not a private signing credential. The older combined 0.1.0 package used a path-derived ID; do not assume it has the same ID.
 

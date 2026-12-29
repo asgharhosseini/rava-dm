@@ -14,6 +14,9 @@ async function mockEngine(page: Page, populated = true, delay = 0) {
         categorize: true,
         theme: "light",
         language: "en",
+        last_download_dir: null as string | null,
+        last_queue: "Main queue",
+        saved_queues: ["Main queue"],
       };
       const baseline = {
         directory: "C:\\Downloads\\Rava",
@@ -69,6 +72,8 @@ async function mockEngine(page: Page, populated = true, delay = 0) {
         : [];
       let unavailable = false;
       let firstSnapshot = true;
+      const pending: Record<string, unknown>[] = [];
+      let nextIntake = 0;
       const invoke = async (command: string, args: Record<string, unknown>) => {
         if (command === "snapshot") {
           if (firstSnapshot && delay) {
@@ -76,7 +81,7 @@ async function mockEngine(page: Page, populated = true, delay = 0) {
             firstSnapshot = false;
           }
           if (unavailable) throw "Engine unavailable (test fixture)";
-          return { downloads, settings, version: "0.1.0" };
+          return { downloads, settings, pending, version: "0.3.0" };
         }
         if (command === "save_settings") {
           Object.assign(settings, args.settings);
@@ -93,11 +98,67 @@ async function mockEngine(page: Page, populated = true, delay = 0) {
           const request = args.request as Record<string, unknown>;
           if (String(request.url).includes("duplicate"))
             throw "This URL is already in your downloads";
+          const entry = {
+            id: "pending-" + ++nextIntake,
+            request,
+            state: "awaiting",
+            capture: false,
+            expires_at: Math.floor(Date.now() / 1000) + 86400,
+            created_at: Math.floor(Date.now() / 1000),
+          };
+          pending.push(entry);
+          return entry;
+        }
+        if (command === "preview_download") {
+          const request = args.request as Record<string, unknown>;
+          return {
+            filename:
+              request.filename ||
+              new URL(String(request.url)).pathname.split("/").pop(),
+            directory:
+              request.directory ||
+              settings.last_download_dir ||
+              settings.download_dir,
+            size: 1024 * 1024,
+            mime: "application/octet-stream",
+            final_url: request.url,
+            category: "Other",
+            warning: null,
+          };
+        }
+        if (command === "check_destination") {
+          if (String(args.directory).includes("unwritable"))
+            throw "Cannot write to the selected folder";
+          return {
+            path: String(args.directory) + "/" + String(args.filename),
+            available: 12 * 1024 ** 3,
+            exists: args.filename === "exists.bin",
+          };
+        }
+        if (command === "decline_intake") {
+          const index = pending.findIndex((p) => p.id === args.id);
+          if (index >= 0) pending.splice(index, 1);
+          return { state: "declined" };
+        }
+        if (command === "confirm_intake") {
+          const request = args.request as Record<string, unknown>;
+          const index = pending.findIndex((p) => p.id === args.id);
+          if (index < 0) throw "Request not found";
+          pending.splice(index, 1);
+          if (args.remember)
+            settings.last_download_dir = String(request.directory);
+          settings.last_queue = String(request.queue);
+          if (!settings.saved_queues.includes(String(request.queue)))
+            settings.saved_queues.push(String(request.queue));
           const item = {
             ...baseline,
             ...request,
             id: `test-${downloads.length + 1}`,
-            status: request.paused ? "paused" : "queued",
+            status: request.paused
+              ? "paused"
+              : request.start_at
+                ? "scheduled"
+                : "queued",
             category: "Other",
             filename:
               request.filename ||
@@ -106,7 +167,7 @@ async function mockEngine(page: Page, populated = true, delay = 0) {
             speed: 0,
           };
           downloads.unshift(item);
-          return item;
+          return { state: "activated", download_id: item.id };
         }
         if (command === "control_download") {
           const item = downloads.find((d) => d.id === args.id);
@@ -212,7 +273,7 @@ test("browser preview is honest, modal is keyboard accessible, and desktop is re
   await page
     .getByLabel("Download links", { exact: true })
     .fill("https://example.com/file.zip");
-  await page.getByRole("button", { name: "Add to downloads" }).click();
+  await page.getByRole("button", { name: "Review download" }).click();
   await expect(page.getByRole("alert")).toHaveText(
     "This action is available in the Rava desktop app.",
   );
@@ -262,7 +323,7 @@ test("native UI actions, category search, details, and partial intake", async ({
   await page
     .getByLabel("Download links", { exact: true })
     .fill("https://example.com/new.bin\nhttps://example.com/duplicate.bin");
-  await page.getByRole("button", { name: "Add to downloads" }).click();
+  await page.getByRole("button", { name: "Review download" }).click();
   await expect(page.getByRole("alert")).toContainText(
     "Some links could not be added",
   );
@@ -273,6 +334,11 @@ test("native UI actions, category search, details, and partial intake", async ({
     path: `${screenshotDir}/partial-intake-fixture.png`,
   });
   await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("heading", { name: "Review download", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page
     .getByRole("button", {
       name: "Remove from history: Project-reference.pdf",
@@ -339,7 +405,7 @@ test("Persian, theme preferences, narrow layouts, and long filenames", async ({
   await closeButton.focus();
   await page.keyboard.press("Shift+Tab");
   await expect(
-    page.getByRole("button", { name: "افزودن به دانلودها" }),
+    page.getByRole("button", { name: "پیش‌نمایش دانلود" }),
   ).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(closeButton).toBeFocused();
@@ -425,4 +491,105 @@ test("update dialog and themed workspace scrollbars", async ({ page }) => {
       path: `${screenshotDir}/scrollbar-${theme}-${direction}.png`,
     });
   }
+});
+
+test("download review gates transfers and remembers exact folder and queue", async ({
+  page,
+}) => {
+  await mockEngine(page, false);
+  await page.goto("/");
+  await page.getByRole("button", { name: "New download", exact: true }).click();
+  await page
+    .getByLabel("Download links", { exact: true })
+    .fill("https://example.com/lesson.zip");
+  await page
+    .getByRole("button", { name: "Review download", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Review download", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".download-row")).toHaveCount(0);
+  await page.getByLabel("File name", { exact: true }).fill("lesson-final.zip");
+  await page
+    .getByLabel("Save to", { exact: true })
+    .fill("C:\\Downloads\\Lessons");
+  await page
+    .getByLabel("Remember this exact folder for next downloads")
+    .check();
+  await page.getByLabel("Choose or create a queue").fill("Learning");
+  await page.getByLabel("After confirmation").selectOption("queue");
+  await page.locator("details.advanced > summary").click();
+  await page.getByLabel("Connections", { exact: true }).fill("2");
+  await page
+    .getByLabel("Speed limit (KiB/s) · 0 = unlimited", { exact: true })
+    .fill("256");
+  await expect(page.locator(".preview-path")).toContainText("lesson-final.zip");
+  await page.screenshot({
+    path: `${screenshotDir}/download-review-light.png`,
+    animations: "disabled",
+  });
+  await page
+    .getByRole("button", { name: "Confirm download", exact: true })
+    .click();
+  await expect(
+    page.getByText("lesson-final.zip", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Resume: lesson-final.zip", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "New download", exact: true }).click();
+  await page
+    .getByLabel("Download links", { exact: true })
+    .fill("https://example.com/second.zip");
+  await page
+    .getByRole("button", { name: "Review download", exact: true })
+    .click();
+  await expect(page.getByLabel("Save to", { exact: true })).toHaveValue(
+    "C:\\Downloads\\Lessons",
+  );
+  await expect(page.getByLabel("Choose or create a queue")).toHaveValue(
+    "Learning",
+  );
+  await page.getByLabel("File name", { exact: true }).fill("exists.bin");
+  await expect(
+    page.getByRole("button", { name: "Confirm download", exact: true }),
+  ).toBeDisabled();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator(".download-row")).toHaveCount(1);
+});
+
+test("Persian review supports scheduling, validation and keyboard cancellation", async ({
+  page,
+}) => {
+  await mockEngine(page, false);
+  await page.setViewportSize({ width: 820, height: 720 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByLabel("Language", { exact: true }).selectOption("fa");
+  await page.getByLabel("Theme", { exact: true }).selectOption("dark");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await page.getByRole("button", { name: "Rava", exact: true }).click();
+  await page.getByRole("button", { name: "دانلود جدید", exact: true }).click();
+  await page.locator("#urls").fill("https://example.com/reference.pdf");
+  await page
+    .getByRole("button", { name: "پیش‌نمایش دانلود", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "پیش‌نمایش و تنظیمات دانلود" }),
+  ).toBeVisible();
+  await page.getByLabel("پس از تأیید").selectOption("schedule");
+  await page.locator("#preview-time").fill("2020-01-01T10:00");
+  await page.getByRole("button", { name: "تأیید دانلود", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("آینده");
+  await page
+    .locator("#preview-time")
+    .fill(new Date(Date.now() + 86400000).toISOString().slice(0, 16));
+  await page.screenshot({
+    path: `${screenshotDir}/download-review-persian.png`,
+    animations: "disabled",
+  });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator(".download-row")).toHaveCount(0);
 });

@@ -38,6 +38,21 @@
   "renderedEvidence": [
     {
       "viewport": "1220x820",
+      "artifact": "browser-capture-review.png",
+      "observation": "0.3.0 real Tauri/Chromium/native-host integration: Chrome held paused before approval, preview path/queue edited, exact bytes published only after confirmation; cancellation and controlled expiry resumed Chrome."
+    },
+    {
+      "viewport": "820x720",
+      "artifact": "download-review-persian.png",
+      "observation": "Persian dark RTL review with scheduling, future-time validation, readable mixed-direction paths and keyboard cancellation; mocked UI fixture."
+    },
+    {
+      "viewport": "1365x900",
+      "artifact": "download-review-light.png",
+      "observation": "English light review with remembered folder/queue and per-download limits; mocked fixture. Real transfer gating is separately verified in native-download-review.png and preview-integration-result.json."
+    },
+    {
+      "viewport": "1220x820",
       "artifact": "installed-update-dialog.png",
       "observation": "Real installed Windows app discovered the published signed GitHub update. Download cancellation, retry, verified installation, restart and preserved state passed; installed-updater-result.json."
     },

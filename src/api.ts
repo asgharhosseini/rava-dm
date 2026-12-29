@@ -1,11 +1,33 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { AddRequest, Download, Settings, Snapshot } from "./types";
+import type {
+  AddRequest,
+  Intake,
+  PreviewInfo,
+  DestinationCheck,
+  Settings,
+  Snapshot,
+} from "./types";
 import { links } from "./types";
 
 export const isDesktop = () => "__TAURI_INTERNALS__" in window;
 export const api = {
   snapshot: () => invoke<Snapshot>("snapshot"),
-  add: (request: AddRequest) => invoke<Download>("add_download", { request }),
+  add: (request: AddRequest) => invoke<Intake>("add_download", { request }),
+  preview: (request: AddRequest) =>
+    invoke<PreviewInfo>("preview_download", { request }),
+  destination: (directory: string, filename: string, size: number | null) =>
+    invoke<DestinationCheck>("check_destination", {
+      directory,
+      filename,
+      size,
+    }),
+  confirm: (
+    id: string,
+    request: AddRequest,
+    remember: boolean,
+    size: number | null,
+  ) => invoke<Intake>("confirm_intake", { id, request, remember, size }),
+  decline: (id: string) => invoke<Intake>("decline_intake", { id }),
   control: (id: string, action: "pause" | "resume" | "remove") =>
     invoke<void>("control_download", { id, action }),
   replaceUrl: (id: string, url: string) =>

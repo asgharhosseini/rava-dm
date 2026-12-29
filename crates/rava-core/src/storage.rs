@@ -16,7 +16,7 @@ pub fn data_directory() -> Result<PathBuf> {
 }
 
 pub struct Store {
-    connection: Mutex<Connection>,
+    pub(crate) connection: Mutex<Connection>,
     pub root: PathBuf,
 }
 
@@ -32,6 +32,7 @@ impl Store {
         connection.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
             CREATE TABLE IF NOT EXISTS downloads (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS intake (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
             PRAGMA user_version=1;")?;
         Ok(Self {
             connection: Mutex::new(connection),
@@ -90,54 +91,66 @@ impl Store {
 
     /// Durable intake shared by the CLI and the native messaging host.
     pub fn enqueue(&self, request: AddRequest) -> Result<Download> {
-        let mut job = make_download(request, &self.settings()?)?;
+        let settings = self.settings()?;
         let conn = self
             .connection
             .lock()
             .map_err(|_| anyhow::anyhow!("Storage lock failed"))?;
-        let tx = conn.unchecked_transaction()?;
-        let mut stmt = tx.prepare("SELECT payload FROM downloads")?;
-        let existing: Vec<Download> = stmt
-            .query_map([], |r| r.get::<_, String>(0))?
-            .map(|v| Ok(serde_json::from_str(&v?)?))
-            .collect::<Result<_>>()?;
-        drop(stmt);
-        if existing.iter().any(|d| {
-            d.url == job.url && d.directory == job.directory && d.status != Status::Completed
-        }) {
-            bail!("This URL is already in your downloads");
-        }
-        let original = job.filename.clone();
-        let path = Path::new(&original);
-        let stem = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("download");
-        let suffix = path
-            .extension()
-            .and_then(|s| s.to_str())
-            .map(|s| format!(".{s}"))
-            .unwrap_or_default();
-        for n in 0..10000 {
-            if n > 0 {
-                job.filename = format!("{stem} ({n}){suffix}");
-            }
-            if !job.directory.join(&job.filename).exists()
-                && !existing
-                    .iter()
-                    .any(|d| d.directory == job.directory && d.filename == job.filename)
-            {
-                break;
-            }
-            if n == 9999 {
-                bail!("Cannot find an available filename");
-            }
-        }
-        tx.execute(
-            "INSERT INTO downloads(id,payload) VALUES(?1,?2)",
-            params![job.id, serde_json::to_string(&job)?],
-        )?;
+        let tx =
+            rusqlite::Transaction::new_unchecked(&conn, rusqlite::TransactionBehavior::Immediate)?;
+        let job = enqueue_in(&tx, request, &settings)?;
         tx.commit()?;
         Ok(job)
     }
+}
+
+pub(crate) fn enqueue_in(
+    conn: &Connection,
+    request: AddRequest,
+    settings: &Settings,
+) -> Result<Download> {
+    let mut job = make_download(request, settings)?;
+    let mut stmt = conn.prepare("SELECT payload FROM downloads")?;
+    let existing: Vec<Download> = stmt
+        .query_map([], |r| r.get::<_, String>(0))?
+        .map(|v| Ok(serde_json::from_str(&v?)?))
+        .collect::<Result<_>>()?;
+    drop(stmt);
+    if existing
+        .iter()
+        .any(|d| d.url == job.url && d.directory == job.directory && d.status != Status::Completed)
+    {
+        bail!("This URL is already in your downloads");
+    }
+    let original = job.filename.clone();
+    let path = Path::new(&original);
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("download");
+    let suffix = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| format!(".{s}"))
+        .unwrap_or_default();
+    for n in 0..10000 {
+        if n > 0 {
+            job.filename = format!("{stem} ({n}){suffix}");
+        }
+        if !job.directory.join(&job.filename).exists()
+            && !existing
+                .iter()
+                .any(|d| d.directory == job.directory && d.filename == job.filename)
+        {
+            break;
+        }
+        if n == 9999 {
+            bail!("Cannot find an available filename");
+        }
+    }
+    conn.execute(
+        "INSERT INTO downloads(id,payload) VALUES(?1,?2)",
+        params![job.id, serde_json::to_string(&job)?],
+    )?;
+    Ok(job)
 }

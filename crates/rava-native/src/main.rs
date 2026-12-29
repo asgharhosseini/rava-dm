@@ -23,24 +23,73 @@ struct Message {
     filename: Option<String>,
     referer: Option<String>,
     user_agent: Option<String>,
+    id: Option<String>,
+    capture: Option<bool>,
 }
 
 fn dispatch(store: &Store, value: Value) -> Result<Value> {
     let message: Message = serde_json::from_value(value).context("Invalid message fields")?;
     match message.kind.as_str() {
-        "ping" => Ok(json!({"ok": true, "version": env!("CARGO_PKG_VERSION")})),
-        "add" => {
-            let job = store.enqueue(AddRequest {
-                url: message.url.context("URL is required")?,
-                filename: message.filename,
-                referer: message.referer,
-                user_agent: message.user_agent,
-                ..Default::default()
-            })?;
-            Ok(json!({"ok": true, "id": job.id, "filename": job.filename, "state": "queued"}))
+        "ping" => Ok(
+            json!({"ok": true, "version": env!("CARGO_PKG_VERSION"), "capabilities":["download-preview-v1"]}),
+        ),
+        "prepare" => {
+            let item = store.prepare_intake(
+                AddRequest {
+                    url: message.url.context("URL is required")?,
+                    filename: message.filename,
+                    referer: message.referer,
+                    user_agent: message.user_agent,
+                    ..Default::default()
+                },
+                message.capture.unwrap_or(false),
+            )?;
+            if std::env::var_os("RAVA_DATA_DIR").is_none() {
+                if let Ok(exe) = std::env::current_exe() {
+                    let app = exe.with_file_name(if cfg!(windows) { "rava.exe" } else { "rava" });
+                    if app.is_file() {
+                        let mut command = std::process::Command::new(app);
+                        command
+                            .stdin(std::process::Stdio::null())
+                            .stdout(std::process::Stdio::null())
+                            .stderr(std::process::Stdio::null());
+                        #[cfg(windows)]
+                        {
+                            use std::os::windows::process::CommandExt;
+                            command.creation_flags(0x08000000);
+                        }
+                        let _ = command.spawn();
+                    }
+                }
+            }
+            Ok(
+                json!({"ok":true,"id":item.id,"state":item.state,"expires_at":item.expires_at,"filename":item.request.filename.unwrap_or_else(||"download".into())}),
+            )
         }
+        "status" | "commit" | "activate" | "abort" => {
+            let id = message.id.context("Request ID is required")?;
+            if uuid_check(&id).is_err() {
+                bail!("Invalid request ID");
+            }
+            let item = if message.kind == "status" {
+                store.intake_status(&id)?
+            } else {
+                store.change_intake(&id, &message.kind)?
+            };
+            Ok(
+                json!({"ok":true,"id":item.id,"state":item.state,"download_id":item.download_id,"expires_at":item.expires_at}),
+            )
+        }
+        "add" => bail!("Update Rava Connect to 0.3.0 to confirm downloads before starting"),
         _ => bail!("Unknown command"),
     }
+}
+
+fn uuid_check(id: &str) -> Result<()> {
+    if id.len() != 36 || !id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        bail!("Invalid request ID");
+    }
+    Ok(())
 }
 
 fn main() -> Result<()> {
