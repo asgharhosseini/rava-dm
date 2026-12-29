@@ -8,6 +8,36 @@ import {
   awaitReview,
 } from "../shared/capture.js";
 
+test("a concurrent activation wins over rollback without resuming a duplicate browser transfer", async () => {
+  for (const direct of [true, false]) {
+    const events = [];
+    const native = async (m) => {
+      events.push(m.type);
+      if (m.type === "status" && !direct) throw Error("interrupted response");
+      return { state: "activated" };
+    };
+    await captureDownload(
+      {
+        pause: async () => {},
+        search: async () => [{ state: "in_progress", paused: true }],
+        cancel: async () => events.push("browser-cancel"),
+        resume: async () => events.push("resume"),
+      },
+      { id: 1 },
+      () =>
+        awaitReview(
+          native,
+          { id: "ticket", expires_at: 100 },
+          async () => {},
+          () => 0,
+        ),
+    );
+    assert(events.includes("browser-cancel"));
+    assert(!events.includes("resume"));
+    assert(!events.includes("activate"));
+  }
+});
+
 test("capture waits for UI approval and cancels Chrome before activation", async () => {
   const events = [];
   const native = async (message) => {

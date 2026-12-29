@@ -26,7 +26,7 @@ $("ping").addEventListener("click", () =>
     const result = await request({ type: "ping" });
     $("status").textContent = `Connected · ${result.version}`;
     report(
-      "Native host connected. Queued downloads are processed when the desktop app is open.",
+      "Native host connected. New requests are reviewed in the desktop app before downloading.",
     );
   }),
 );
@@ -35,9 +35,7 @@ $("add-form").addEventListener("submit", (event) => {
   const button = $("add-form").querySelector("button");
   void busy(button, async () => {
     const result = await request({ type: "add", url: $("url").value.trim() });
-    report(
-      `Waiting for your confirmation in Rava: ${result.filename}`,
-    );
+    report(`Waiting for your confirmation in Rava: ${result.filename}`);
     $("url").value = "";
   });
 });
@@ -126,7 +124,7 @@ $("send-selected").addEventListener("click", () =>
     );
     await browserApi.storage.session.set({ discoveredLinks: remaining });
     report(
-      `${accepted} download(s) queued.${failures.length ? ` ${failures.length} failed: ${[...new Set(failures)].join("; ")}` : ""}`,
+      `${accepted} request(s) sent to Rava for review.${failures.length ? ` ${failures.length} failed: ${[...new Set(failures)].join("; ")}` : ""}`,
       failures.length > 0,
     );
     if (!remaining.length) renderLinks([]);

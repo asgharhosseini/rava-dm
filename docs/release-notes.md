@@ -14,6 +14,8 @@ Every desktop, browser and direct-video request now opens a download review dial
 
 Windows: Rava_0.3.0_x64-setup.exe or the portable ZIP. macOS: Rava_0.3.0_universal.dmg or universal app ZIP. Chrome: Rava-Connect-Chrome-0.3.0.zip. Update both the app and extension. Existing unpacked Chrome installations keep the same ID and folder: replace files and click Reload in chrome://extensions, then reload web pages. This extension also uses alarms to recover unfinished browser pauses. Older extension requests fail safely with an upgrade instruction.
 
+Recommended Chrome patch: [Rava Connect 0.3.1](https://github.com/asgharhosseini/rava-dm/releases/download/rava-connect-v0.3.1/Rava-Connect-Chrome-0.3.1.zip), which covers a concurrent activation/rollback response without resuming a duplicate browser transfer.
+
 The signed application updater remains available from earlier 0.2.0 installs. Existing download history/settings are retained. The app feed is independent of extension release ordering.
 
 ## Limits

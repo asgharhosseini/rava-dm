@@ -103,6 +103,8 @@ export async function awaitReview(
   try {
     while (clock() < ticket.expires_at * 1000) {
       const state = await native({ type: "status", id: ticket.id });
+      if (state.state === "activated")
+        return { rollback: async () => state, finish: async () => state };
       if (state.state === "ready") {
         await native({ type: "commit", id: ticket.id });
         return {
@@ -134,7 +136,9 @@ export async function awaitReview(
     );
   } catch (error) {
     try {
-      await native({ type: "abort", id: ticket.id });
+      const state = await native({ type: "abort", id: ticket.id });
+      if (state.state === "activated")
+        return { rollback: async () => state, finish: async () => state };
     } catch {
       /* No activation has been requested, so no Rava transfer can start. */
     }

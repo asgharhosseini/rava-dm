@@ -11,5 +11,6 @@
     "Injected native failure resumes real browser transfer",
     "Excluded host bypasses native capture"
   ],
+  "extensionVersion": "0.3.1",
   "passed": true
 }

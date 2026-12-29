@@ -208,6 +208,9 @@ try {
     context.serviceWorkers()[0] ||
     (await context.waitForEvent("serviceworker"));
   assert.equal(worker.url().split("/")[2], id);
+  report.extensionVersion = await worker.evaluate(
+    () => chrome.runtime.getManifest().version,
+  );
   const popup = await context.newPage();
   await popup.goto(`chrome-extension://${id}/popup.html`);
   await popup
