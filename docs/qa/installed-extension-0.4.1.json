@@ -1,0 +1,9 @@
+{
+  "appVersion": "0.4.0",
+  "extensionVersion": "0.4.1",
+  "publicZipSha256": "1bed859e8969d22da39b629f6edbddb4f1572c0af6d9fda5cb1ae88925ac3578",
+  "installedFilesVerified": 14,
+  "chromeUi": "Enabled 0.4.1, Reloaded; normal popup opened to reattach open tabs",
+  "liveVideoTransferVerified": false,
+  "passed": true
+}
