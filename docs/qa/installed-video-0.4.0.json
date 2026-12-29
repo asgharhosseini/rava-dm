@@ -1,0 +1,20 @@
+{
+  "platform": "Windows x64",
+  "appVersion": "0.4.0",
+  "extensionVersion": "0.4.0",
+  "sourceCommit": "05006b4ce54dccf290823a3d1a3e4a8d189c403c",
+  "build": "Local signed NSIS build from the published source commit; not asserted byte-identical to the independently compiled CI app",
+  "installedSha256": "b5345c694bfa13da92f48baebe4a738b1b97f1ca1ac97866231e6f47cc74d259",
+  "chromeZipSha256": "74579435e413b8780a2af401ee17487e91fbdd8d65a073bfb529ffe709e540d4",
+  "chromeFilesVerified": 14,
+  "mediaAvailable": true,
+  "existingJobCount": 3,
+  "checks": [
+    "Normal Chrome extension UI displayed 0.4.0, enabled and Reloaded",
+    "Chrome Check connection displayed Connected · 0.4.0",
+    "Actual installed Native Host reports media-capture-v1 and FFmpeg available",
+    "Original three job IDs/statuses and settings were compared across the upgrade and preserved",
+    "FFmpeg HTTPS/TLS verification reached the project-owned SVG without TLS errors; no external video was fetched"
+  ],
+  "passed": true
+}

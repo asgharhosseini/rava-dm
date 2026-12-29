@@ -7,3 +7,9 @@
 - Eight rendered interface scenarios, three Native Messaging protocol tests, official updater tests, workspace clippy with warnings denied, formatting and frontend build passed.
 
 No live YouTube or LinkedIn media was fetched by these tests. This does not claim support for every player on those sites: reusable clear observed HTTP tracks/playlists are supported; SABR/UMP POST-only playback, DRM, cookies/login forwarding, browser-only MediaSource data and expired URLs are not. FFmpeg is an external dependency, not bundled. Streaming starts over after pausing and does not apply KiB/s or connection limits. Manual macOS UI/installation testing remains outstanding.
+
+## Actual installation
+
+The signed local 0.4.0 NSIS build from source commit 05006b4 was installed over the existing Windows 0.3.0 app. All three original job IDs/statuses and settings were compared across the upgrade and preserved. The Chrome 0.4.0 ZIP was installed in the existing folder and reloaded through the normal Chrome extension UI; enabled/version/reloaded state was observed. Its connection check reported “Connected · 0.4.0”. The actual installed Native Host reports media-capture-v1 and FFmpeg available. All 14 installed extension files match the release ZIP, and app/sidecars match this local source build. See installed-video-0.4.0.json; it explicitly distinguishes the local compiled app from the independently compiled CI artifact.
+
+FFmpeg's HTTPS input with TLS verification enabled reached the project-owned public SVG successfully (then reported its missing SVG decoder as expected). No external video/music was downloaded for this check.
