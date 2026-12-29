@@ -5,7 +5,7 @@
 
 Rava is an independent, MIT-licensed desktop download manager built with Rust, Tokio, SQLite and Tauri 2. The interface supports English, Persian, RTL, and light/dark themes. This is an early development release, with implemented features and gaps documented explicitly.
 
-**Chrome extension:** [download Rava Connect 0.3.1](https://github.com/asgharhosseini/rava-dm/releases/download/rava-connect-v0.3.1/Rava-Connect-Chrome-0.3.1.zip), then follow the [setup guide](docs/browser-extension.md) or [راهنمای فارسی](docs/chrome-extension.fa.md).
+**Chrome extension:** [download Rava Connect 0.4.0](https://github.com/asgharhosseini/rava-dm/releases/download/v0.4.0/Rava-Connect-Chrome-0.4.0.zip), then follow the [setup guide](docs/browser-extension.md) or [راهنمای فارسی](docs/chrome-extension.fa.md).
 
 ![Rava running on Windows with two completed, verified local test downloads](docs/qa/native-windows.png)
 
@@ -38,7 +38,7 @@ npm run desktop
 
 Windows release compilation, real native UI transfers, native-host intake and SHA-256 integrity were verified locally. macOS uses the shared Rust/Tauri source and a universal build workflow; consult [GitHub Actions](https://github.com/asgharhosseini/rava-dm/actions) for completed platform results. Manual macOS installation/UI testing remains outstanding. Download links are available once a release is published.
 
-See the [feature matrix](docs/feature-matrix.md), [browser setup](docs/browser-extension.md), [architecture](docs/architecture.md), [CLI reference](docs/cli.md) and [verification record](docs/qa/README.md). This release does not claim full IDM feature parity. FTP, full-site mirroring, HLS/DASH processing, enterprise authentication and Safari's native bridge remain outside the current implementation.
+See the [feature matrix](docs/feature-matrix.md), [browser setup](docs/browser-extension.md), [architecture](docs/architecture.md), [CLI reference](docs/cli.md) and [verification record](docs/qa/README.md). This release does not claim full IDM feature parity. FTP, full-site mirroring, DRM, enterprise authentication and Safari's native bridge remain outside the current implementation.
 
 ## Support
 
@@ -47,3 +47,5 @@ Created by [Asghar Hosseini](https://github.com/asgharhosseini). Donations: [don
 ## License
 
 [MIT](LICENSE). Third-party libraries retain their own licenses. Rava is not affiliated with Internet Download Manager or Tonec.
+
+Version 0.4.0 adds observed HTTP 206 / Blob-player sources, clear HLS/DASH and audio/video merging through separately installed FFmpeg. Streaming restarts after pause and has no rate/connection limits. Universal YouTube/LinkedIn support is not promised; see [compatibility](docs/browser-extension.md).

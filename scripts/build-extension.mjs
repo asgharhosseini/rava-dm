@@ -66,9 +66,12 @@ for (const browser of ["chromium", "firefox"]) {
     const capture = (
       await readFile(path.join(root, "extensions/shared/capture.js"), "utf8")
     ).replaceAll("export ", "");
+    const media = (
+      await readFile(path.join(root, "extensions/shared/media.js"), "utf8")
+    ).replaceAll("export ", "");
     await writeFile(
       path.join(output, "background-firefox.js"),
-      `${protocol}\n${capture}\n${background}`,
+      `${protocol}\n${capture}\n${media}\n${background}`,
     );
   }
   await cp(

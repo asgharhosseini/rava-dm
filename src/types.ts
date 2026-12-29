@@ -53,6 +53,7 @@ export interface Settings {
   saved_queues?: string[];
 }
 export interface AddRequest {
+  media?: { kind: "split" | "hls" | "dash"; audio_url?: string };
   url: string;
   filename?: string;
   directory?: string;

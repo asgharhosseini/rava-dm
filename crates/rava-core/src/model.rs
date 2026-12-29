@@ -63,6 +63,8 @@ pub struct Download {
     pub connection_limit: Option<usize>,
     #[serde(default)]
     pub speed_limit_kib: Option<u64>,
+    #[serde(default)]
+    pub media: Option<MediaRequest>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -157,6 +159,22 @@ pub struct AddRequest {
     pub user_agent: Option<String>,
     pub connection_limit: Option<usize>,
     pub speed_limit_kib: Option<u64>,
+    pub media: Option<MediaRequest>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MediaRequest {
+    pub kind: MediaKind,
+    pub audio_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MediaKind {
+    Split,
+    Hls,
+    Dash,
 }
 
 pub fn validate_url(value: &str) -> Result<Url> {
@@ -223,6 +241,15 @@ pub fn category(filename: &str) -> &'static str {
 }
 
 pub fn make_download(request: AddRequest, settings: &Settings) -> Result<Download> {
+    if let Some(media) = &request.media {
+        match (media.kind, &media.audio_url) {
+            (MediaKind::Split, Some(audio)) => {
+                validate_url(audio)?;
+            }
+            (MediaKind::Hls | MediaKind::Dash, None) => {}
+            _ => bail!("Invalid video/audio source selection"),
+        }
+    }
     if request
         .connection_limit
         .is_some_and(|n| !(1..=16).contains(&n))
@@ -262,6 +289,13 @@ pub fn make_download(request: AddRequest, settings: &Settings) -> Result<Downloa
                 .unwrap_or_else(|| "download.bin".into())
         });
     let filename = safe_filename(&name);
+    if request.media.is_some()
+        && !["mkv", "mp4"]
+            .iter()
+            .any(|ext| filename.to_lowercase().ends_with(&format!(".{ext}")))
+    {
+        bail!("Choose an .mkv or .mp4 filename for streaming video");
+    }
     let category = category(&filename).to_string();
     let directory = request.directory.unwrap_or_else(|| {
         if let Some(path) = &settings.last_download_dir {
@@ -311,5 +345,6 @@ pub fn make_download(request: AddRequest, settings: &Settings) -> Result<Downloa
         user_agent: request.user_agent,
         connection_limit: request.connection_limit,
         speed_limit_kib: request.speed_limit_kib,
+        media: request.media,
     })
 }

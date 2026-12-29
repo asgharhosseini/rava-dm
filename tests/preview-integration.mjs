@@ -11,6 +11,7 @@ if (process.platform !== "win32")
   throw Error("This installed-host harness requires Windows.");
 await mkdir(".local", { recursive: true });
 await mkdir("docs/qa", { recursive: true });
+const appVersion = JSON.parse(await readFile("package.json", "utf8")).version;
 const root = await mkdtemp(path.resolve(".local/preview-integration-"));
 const dataRoot = path.join(root, "data");
 await mkdir(dataRoot);
@@ -78,8 +79,36 @@ execFileSync(
   { windowsHide: true },
 );
 const clip = await readFile(clipPath);
+const audioPath = path.join(root, "silence.m4a");
+execFileSync(
+  "ffmpeg",
+  [
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "anullsrc=r=48000:cl=stereo",
+    "-t",
+    "2",
+    "-c:a",
+    "aac",
+    audioPath,
+  ],
+  { windowsHide: true },
+);
+const audioBytes = await readFile(audioPath);
 const payload = Buffer.alloc(512 * 1024, 73);
 const server = createServer((req, res) => {
+  if (req.url.startsWith("/audio-track")) {
+    res.writeHead(200, {
+      "Content-Type": "audio/mp4",
+      "Content-Length": audioBytes.length,
+    });
+    res.end(req.method === "HEAD" ? undefined : audioBytes);
+    return;
+  }
   if (req.url.startsWith("/silent.webm")) {
     res.writeHead(200, {
       "Content-Type": "video/webm",
@@ -179,7 +208,7 @@ try {
       { command, args },
     );
   const initial = await invoke("snapshot");
-  assert.equal(initial.version, "0.3.0");
+  assert.equal(initial.version, appVersion);
   await invoke("save_settings", {
     settings: {
       ...initial.settings,
@@ -218,20 +247,33 @@ try {
     .click();
   await wait(
     async () =>
-      (await popup.locator("#status").textContent()).includes("0.3.0"),
+      (await popup.locator("#status").textContent()).includes(appVersion),
     "Native host connection failed",
   );
   report.checks.push(
-    "Real 0.3.0 capability handshake through dedicated native host",
+    `Real ${appVersion} capability handshake through dedicated native host`,
   );
   await popup.locator("#capture").check();
   const page = await context.newPage();
   await page.goto(base);
   await page.locator("video").evaluate((v) => v.play());
+  await page.evaluate(() => fetch("/audio-track").then((r) => r.arrayBuffer()));
+  await wait(
+    () =>
+      worker.evaluate(async () => {
+        const cache =
+          (await chrome.storage.session.get("mediaCacheV2")).mediaCacheV2 || [];
+        return cache.some(([, frames]) =>
+          frames.some(([, sources]) => sources.some((s) => s.kind === "audio")),
+        );
+      }),
+    "Audio response was not observed by the extension",
+  );
   const video = page.locator("[data-rava-video]");
   await video
     .getByRole("button", { name: "↓ Download · Rava", exact: true })
     .click();
+  await video.getByLabel("Audio track").selectOption(`${base}/audio-track`);
   await video
     .getByRole("button", { name: "Send to Rava", exact: true })
     .click();
@@ -248,6 +290,35 @@ try {
     "Video not queued after confirmation",
   );
   assert.equal((await invoke("snapshot")).downloads[0].status, "paused");
+  const mediaJob = (await invoke("snapshot")).downloads[0];
+  assert.equal(mediaJob.media.kind, "split");
+  await invoke("control_download", { id: mediaJob.id, action: "resume" });
+  await wait(
+    async () => (await invoke("snapshot")).downloads[0].status === "completed",
+    "Native audio/video merge did not complete",
+  );
+  const probe = JSON.parse(
+    execFileSync(
+      "ffprobe",
+      [
+        "-v",
+        "error",
+        "-show_entries",
+        "stream=codec_type",
+        "-of",
+        "json",
+        path.join(mediaJob.directory, mediaJob.filename),
+      ],
+      { encoding: "utf8", windowsHide: true },
+    ),
+  );
+  assert(
+    probe.streams.some((s) => s.codec_type === "video") &&
+      probe.streams.some((s) => s.codec_type === "audio"),
+  );
+  report.checks.push(
+    "Actual extension/native/desktop review preserves selected video/audio and FFmpeg creates a file with both tracks after confirmation/resume",
+  );
   report.checks.push(
     "Video button opens real desktop review; choosing queue keeps it paused",
   );
@@ -274,7 +345,7 @@ try {
     .getByLabel("Remember this exact folder for next downloads")
     .check();
   await desktop.screenshot({
-    path: "docs/qa/browser-capture-review.png",
+    path: `docs/qa/browser-capture-review-${appVersion}.png`,
     animations: "disabled",
   });
   await desktop
@@ -393,7 +464,7 @@ try {
   assert.equal(result.pending.length, 0);
   report.passed = true;
   await writeFile(
-    "docs/qa/preview-integration-result.json",
+    `docs/qa/preview-integration-result-${appVersion}.json`,
     JSON.stringify(report, null, 2) + "\n",
   );
   console.log(JSON.stringify(report, null, 2));

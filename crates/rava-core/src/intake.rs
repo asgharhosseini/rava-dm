@@ -303,6 +303,21 @@ pub struct PreviewInfo {
 
 pub async fn preview_metadata(request: &AddRequest, settings: &Settings) -> Result<PreviewInfo> {
     let job = make_download(request.clone(), settings)?;
+    if job.media.is_some() {
+        return Ok(PreviewInfo {
+            filename: job.filename,
+            size: None,
+            mime: Some("Video · audio/video merge or streaming playlist".into()),
+            final_url: job.url,
+            warning: Some(if crate::media_available() {
+                "FFmpeg will save the observed unprotected streams after confirmation. Size is unknown; pausing restarts this media transfer. Connections and rate limits do not apply. Expiring URLs may require playing the video and sending it again."
+            } else {
+                "FFmpeg is missing. Install FFmpeg and restart Rava before downloading this video."
+            }.into()),
+            directory: job.directory.to_string_lossy().into(),
+            category: job.category,
+        });
+    }
     let mut builder = reqwest::Client::builder()
         .timeout(Duration::from_secs(12))
         .redirect(reqwest::redirect::Policy::limited(10));

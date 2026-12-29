@@ -217,6 +217,9 @@ pub(crate) async fn run(
     settings: &Settings,
     cancel: CancellationToken,
 ) -> Result<String> {
+    if manager.get(id).await?.media.is_some() {
+        return crate::media::run(manager, id, settings, cancel).await;
+    }
     let client = client(settings)?;
     let previous = manager.get(id).await?;
     let meta = probe(&client, &previous, &cancel).await?;

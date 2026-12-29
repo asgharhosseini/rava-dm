@@ -1,45 +1,94 @@
 import { HOST, validUrl, normalizeLinks } from "./protocol.js";
-import {
-  excluded,
-  captureDownload,
-  mediaCandidate,
-  awaitReview,
-} from "./capture.js";
+import { excluded, captureDownload, awaitReview } from "./capture.js";
+import { mediaSource, availableSources } from "./media.js";
 
 const browserApi = globalThis.browser ?? globalThis.chrome;
 const inFlight = new Set();
 const defaultState = { capture: false };
 const media = new Map();
+const navigation = new Map();
+const mediaReady = browserApi.storage.session.get("mediaCacheV2").then((s) => {
+  for (const [tab, frames] of s.mediaCacheV2 || [])
+    media.set(
+      tab,
+      new Map(frames.map(([id, sources]) => [id, availableSources(sources)])),
+    );
+});
+let mediaOperations = Promise.resolve();
+function updateMedia(action) {
+  const result = mediaOperations
+    .catch(() => {})
+    .then(async () => {
+      await mediaReady;
+      const value = action();
+      // At most 256 URLs, held in memory-only session storage across worker naps.
+      let count = [...media.values()].reduce(
+        (n, frames) =>
+          n + [...frames.values()].reduce((n, a) => n + a.length, 0),
+        0,
+      );
+      while (count > 256 && media.size) {
+        const first = media.keys().next().value;
+        const frames = media.get(first);
+        count -= [...frames.values()].reduce((n, a) => n + a.length, 0);
+        media.delete(first);
+      }
+      await browserApi.storage.session.set({
+        mediaCacheV2: [...media].map(([tab, frames]) => [tab, [...frames]]),
+      });
+      return value;
+    });
+  mediaOperations = result;
+  return result;
+}
 
-browserApi.tabs.onRemoved.addListener((tabId) => media.delete(tabId));
+browserApi.tabs.onRemoved.addListener((tabId) => {
+  navigation.set(tabId, (navigation.get(tabId) || 0) + 1);
+  void updateMedia(() => media.delete(tabId)).catch(() => {});
+});
 browserApi.tabs.onUpdated.addListener((tabId, change) => {
-  if (change.status === "loading") media.delete(tabId);
+  if (change.status === "loading" || change.url) {
+    navigation.set(tabId, (navigation.get(tabId) || 0) + 1);
+    void updateMedia(() => media.delete(tabId)).catch(() => {});
+  }
 });
 // Response metadata only: no bodies, cookies, credentials or browsing log.
-browserApi.webRequest.onHeadersReceived.addListener(
-  async (details) => {
-    if (details.tabId < 0 || details.incognito || !validUrl(details.url))
-      return;
-    if (!mediaCandidate(details)) return;
-    const { excludedSites = [], videoButtons = true } =
-      await browserApi.storage.local.get(["excludedSites", "videoButtons"]);
-    if (
-      !videoButtons ||
-      excluded(
-        details.initiator || details.documentUrl || details.url,
-        excludedSites,
-      ) ||
-      excluded(details.url, excludedSites)
-    )
-      return;
+const pendingMedia = new Set();
+async function recordMedia(details) {
+  if (details.tabId < 0 || details.incognito || !validUrl(details.url)) return;
+  const candidate = mediaSource(details);
+  if (!candidate) return;
+  const epoch = navigation.get(details.tabId);
+  const { excludedSites = [], videoButtons = true } =
+    await browserApi.storage.local.get(["excludedSites", "videoButtons"]);
+  if (
+    !videoButtons ||
+    excluded(
+      details.initiator || details.documentUrl || details.url,
+      excludedSites,
+    ) ||
+    excluded(details.url, excludedSites)
+  )
+    return;
+  await updateMedia(() => {
+    if (navigation.get(details.tabId) !== epoch) return;
     const frames = media.get(details.tabId) || new Map();
-    const sources = frames.get(details.frameId) || new Set();
-    sources.add(details.url);
-    if (sources.size > 24) sources.delete(sources.values().next().value);
-    frames.set(details.frameId, sources);
-    if (frames.size > 32) frames.delete(frames.keys().next().value);
+    const sources = availableSources(frames.get(details.frameId) || []).filter(
+      (s) => s.url !== candidate.url,
+    );
+    sources.push(candidate);
+    frames.set(details.frameId, sources.slice(-32));
+    if (frames.size > 8) frames.delete(frames.keys().next().value);
     media.set(details.tabId, frames);
-    if (media.size > 100) media.delete(media.keys().next().value);
+  }).catch(() => {});
+}
+browserApi.webRequest.onHeadersReceived.addListener(
+  (details) => {
+    const operation = recordMedia(details);
+    pendingMedia.add(operation);
+    void operation
+      .finally(() => pendingMedia.delete(operation))
+      .catch(() => {});
   },
   { urls: ["http://*/*", "https://*/*"] },
   ["responseHeaders"],
@@ -65,6 +114,19 @@ async function add(url, context = {}) {
       "Update the Rava desktop app to 0.3.0 to review downloads before starting.",
     );
   const message = { type: "prepare", url, capture: context.capture === true };
+  if (context.media) {
+    if (!support.capabilities?.includes("media-capture-v1"))
+      throw Error(
+        "Update Rava to 0.4.0 for streaming video and audio/video merging.",
+      );
+    if (!support.media_available)
+      throw Error(
+        "FFmpeg is required. Install FFmpeg, then restart Rava and Chrome.",
+      );
+    message.media = context.media;
+  }
+  if (context.filename) message.filename = context.filename;
+  if (context.userAgent) message.user_agent = context.userAgent;
   if (validUrl(context.referer)) message.referer = context.referer;
   const result = await native(message);
   await browserApi.action.setBadgeBackgroundColor({ color: "#147d64" });
@@ -152,15 +214,78 @@ browserApi.runtime.onMessage.addListener((message, sender, respond) => {
         await browserApi.storage.local.get(["excludedSites", "videoButtons"]);
       if (!videoButtons || excluded(sender.url, excludedSites))
         return { ok: true, disabled: true, sources: [] };
-      if (message?.type === "media-sources")
+      if (message?.type === "media-sources") {
+        await Promise.allSettled([...pendingMedia]);
+        await mediaOperations.catch(() => {});
+        await mediaReady;
         return {
           ok: true,
-          sources: [
-            ...(media.get(sender.tab.id)?.get(sender.frameId)?.values() || []),
-          ],
+          sources: availableSources(
+            media.get(sender.tab.id)?.get(sender.frameId) || [],
+            sender.documentId,
+          ),
         };
-      if (message?.type === "video-add")
-        return add(message.url, { referer: sender.url });
+      }
+      if (message?.type === "video-add") {
+        await Promise.allSettled([...pendingMedia]);
+        await mediaOperations.catch(() => {});
+        await mediaReady;
+        const observed = availableSources(
+          media.get(sender.tab.id)?.get(sender.frameId) || [],
+          sender.documentId,
+        );
+        const video = observed.find(
+          (s) => s.url === message.url && s.kind !== "audio",
+        );
+        let selection;
+        if (message.media) {
+          if (!video)
+            throw Error(
+              "This stream is no longer available. Play the video again and refresh its sources.",
+            );
+          if (message.media.kind === "split" && video.kind === "video") {
+            if (
+              !observed.some(
+                (s) => s.kind === "audio" && s.url === message.media.audio_url,
+              )
+            )
+              throw Error(
+                "Play the video with sound to detect its audio track.",
+              );
+            selection = { kind: "split", audio_url: message.media.audio_url };
+          } else if (
+            ["hls", "dash"].includes(video.kind) &&
+            message.media.kind === video.kind
+          )
+            selection = { kind: video.kind };
+          else throw Error("Invalid streaming source selection.");
+        }
+        const rawTitle =
+          typeof message.title === "string"
+            ? message.title
+                .replace(/[<>:"/\\|?*\x00-\x1f]/g, "_")
+                .trim()
+                .slice(0, 120)
+            : "";
+        let title = "";
+        for (const character of rawTitle) {
+          if (new TextEncoder().encode(title + character).length > 140) break;
+          title += character;
+        }
+        const ext = selection
+          ? "mkv"
+          : /webm/i.test(video?.mime || message.url)
+            ? "webm"
+            : /ogg/i.test(video?.mime || "")
+              ? "ogv"
+              : "mp4";
+        return add(message.url, {
+          referer: sender.url,
+          media: selection,
+          filename: `${title || "video"}.${ext}`,
+          userAgent: navigator.userAgent,
+        });
+      }
       throw new Error("Unknown video command.");
     }
     switch (message?.type) {

@@ -1,0 +1,13 @@
+{
+  "extensionVersion": "0.4.0",
+  "browser": "isolated real Chromium",
+  "native": "mocked explicitly; actual media transfer in Rust integration",
+  "media": "locally generated silent WebM only",
+  "checks": [
+    "Actual HTTP 206 sources found behind Blob playback with two players; HLS MIME recognized without a file extension",
+    "Selected video and audio are sent together as one native review request, with no silent immediate download",
+    "Observed media survives an actual extension service-worker restart via bounded session storage",
+    "Navigation clears prior page media, avoiding stale video selection"
+  ],
+  "passed": true
+}

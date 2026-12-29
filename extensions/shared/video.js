@@ -15,8 +15,12 @@
       return false;
     }
   };
-  const progressive = (url) =>
-    http(url) && !/\.(m3u8|mpd|m4s|ts)(\?|$)/i.test(url);
+  const sourceKind = (url) =>
+    /\.m3u8(\?|$)/i.test(url)
+      ? "hls"
+      : /\.mpd(\?|$)/i.test(url)
+        ? "dash"
+        : "video";
   const request = async (message) => {
     const result = await api.runtime.sendMessage(message);
     if (!result?.ok)
@@ -45,26 +49,55 @@
     panel.hidden = true;
     const select = document.createElement("select");
     select.setAttribute("aria-label", "Detected video source");
+    const audio = document.createElement("select");
+    audio.setAttribute("aria-label", "Audio track");
+    const refresh = document.createElement("button");
+    refresh.type = "button";
+    refresh.textContent = "Refresh sources";
     const send = document.createElement("button");
     send.type = "button";
     send.textContent = "Send to Rava";
     const status = document.createElement("p");
     status.setAttribute("role", "status");
-    panel.append(select, send, status);
+    panel.append(select, audio, refresh, send, status);
     wrap.append(button, panel);
     shadow.append(style, wrap);
     document.documentElement.append(host);
-    const entry = { host, video, panel, button, select, send, status };
+    const entry = { host, video, panel, button, select, audio, send, status };
     entries.set(video, entry);
+    let candidates = [];
+    let audioCandidates = [];
+    const selectionChanged = () => {
+      const selected = candidates.find((s) => s.url === select.value);
+      audio.hidden =
+        !selected || selected.kind !== "video" || !audioCandidates.length;
+      if (selected?.group) {
+        const matching = audioCandidates.find(
+          (s) => s.group === selected.group,
+        );
+        audio.value =
+          matching?.url ||
+          (audioCandidates.length === 1 && entries.size === 1
+            ? audioCandidates[0].url
+            : "");
+      }
+    };
+    select.addEventListener("change", selectionChanged);
     button.addEventListener("click", async (event) => {
       event.preventDefault();
       event.stopPropagation();
       panel.hidden = !panel.hidden;
       button.setAttribute("aria-expanded", String(!panel.hidden));
       if (panel.hidden) return;
+      await findSources();
+    });
+    refresh.addEventListener("click", () => void findSources());
+    async function findSources() {
       send.disabled = true;
-      status.textContent = "Finding direct video sources…";
+      refresh.disabled = true;
+      status.textContent = "Finding video and audio sources…";
       select.replaceChildren();
+      audio.replaceChildren();
       try {
         const result = await request({ type: "media-sources" });
         if (result.disabled) {
@@ -80,30 +113,53 @@
           video.src,
           ...[...video.querySelectorAll("source[src]")].map((s) => s.src),
         ];
-        // Frame-level network candidates are offered only for a single player.
-        const urls = [
-          ...new Set(
-            [...direct, ...(entries.size === 1 ? result.sources : [])].filter(
-              progressive,
-            ),
-          ),
-        ].slice(0, 24);
-        for (const [index, url] of urls.entries()) {
+        const sources = [...(result.sources || [])];
+        for (const url of direct.filter(http)) {
+          if (
+            !/\.(m4s|ts)(\?|$)/i.test(url) &&
+            !sources.some((s) => s.url === url)
+          )
+            sources.unshift({ url, kind: sourceKind(url) });
+        }
+        candidates = sources
+          .filter((s) => s.kind !== "audio")
+          .sort(
+            (a, b) =>
+              Number(["hls", "dash"].includes(b.kind)) -
+              Number(["hls", "dash"].includes(a.kind)),
+          )
+          .slice(0, 32);
+        audioCandidates = sources.filter((s) => s.kind === "audio");
+        for (const [index, source] of candidates.entries()) {
+          const { url, kind } = source;
           const option = document.createElement("option");
           option.value = url;
           const active = url === video.currentSrc;
-          option.textContent = `${active && video.videoHeight ? `${video.videoHeight}p · ` : ""}${active ? "Current source" : `Detected source ${index + 1}`} · ${new URL(url).hostname}`;
+          option.textContent = `${active && video.videoHeight ? `${video.videoHeight}p · ` : ""}${kind === "hls" ? "HLS playlist" : kind === "dash" ? "DASH playlist" : active ? "Current source" : `Video ${index + 1}`} · ${new URL(url).hostname}`;
           option.title = url;
           select.append(option);
         }
-        send.disabled = !urls.length;
-        status.textContent = urls.length
-          ? "Direct file sources only. A site may require authentication."
-          : "No direct file found. Blob streams, HLS/DASH and protected video are not supported in this version.";
+        const none = document.createElement("option");
+        none.value = "";
+        none.textContent = "No separate audio (already combined / silent)";
+        audio.append(none);
+        for (const [index, source] of audioCandidates.entries()) {
+          const option = document.createElement("option");
+          option.value = source.url;
+          option.textContent = `Audio ${index + 1} · ${source.mime || "audio"} · ${new URL(source.url).hostname}`;
+          audio.append(option);
+        }
+        selectionChanged();
+        send.disabled = !candidates.length;
+        status.textContent = candidates.length
+          ? `Choose the video${audioCandidates.length ? " and matching audio track" : ""}. Streaming/merging uses FFmpeg in Rava.${entries.size > 1 ? " Multiple players: check the selected source." : ""}`
+          : "Play the video with sound, then refresh sources. No downloadable HTTP source has been observed yet. DRM and browser-only MediaSource data cannot be saved.";
       } catch (error) {
         status.textContent = String(error.message || error);
+      } finally {
+        refresh.disabled = false;
       }
-    });
+    }
     send.addEventListener("click", async (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -111,7 +167,18 @@
       try {
         if (video.mediaKeys)
           throw new Error("Protected video is not supported.");
-        const result = await request({ type: "video-add", url: select.value });
+        const selected = candidates.find((s) => s.url === select.value);
+        const media = ["hls", "dash"].includes(selected?.kind)
+          ? { kind: selected.kind }
+          : audio.value
+            ? { kind: "split", audio_url: audio.value }
+            : undefined;
+        const result = await request({
+          type: "video-add",
+          url: select.value,
+          media,
+          title: document.title,
+        });
         status.textContent = `Review and confirm this download in Rava: ${result.filename}`;
       } catch (error) {
         status.textContent = String(error.message || error);

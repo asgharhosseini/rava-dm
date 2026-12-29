@@ -25,21 +25,26 @@ struct Message {
     user_agent: Option<String>,
     id: Option<String>,
     capture: Option<bool>,
+    media: Option<rava_core::MediaRequest>,
 }
 
 fn dispatch(store: &Store, value: Value) -> Result<Value> {
     let message: Message = serde_json::from_value(value).context("Invalid message fields")?;
     match message.kind.as_str() {
         "ping" => Ok(
-            json!({"ok": true, "version": env!("CARGO_PKG_VERSION"), "capabilities":["download-preview-v1"]}),
+            json!({"ok": true, "version": env!("CARGO_PKG_VERSION"), "capabilities":["download-preview-v1", "media-capture-v1"], "media_available": rava_core::media_available()}),
         ),
         "prepare" => {
+            if message.media.is_some() && !rava_core::media_available() {
+                bail!("FFmpeg is required for separate audio/video and HLS/DASH. Install FFmpeg and restart Rava and Chrome.");
+            }
             let item = store.prepare_intake(
                 AddRequest {
                     url: message.url.context("URL is required")?,
                     filename: message.filename,
                     referer: message.referer,
                     user_agent: message.user_agent,
+                    media: message.media,
                     ..Default::default()
                 },
                 message.capture.unwrap_or(false),

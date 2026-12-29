@@ -27,6 +27,7 @@ export function DownloadPreview({
   const label = (en: string, persian: string) => (fa ? persian : en);
   const t = translator(settings.language);
   const source = item.request;
+  const streaming = Boolean(source.media);
   const [filename, setFilename] = useState(
     source.filename || decodeName(source.url),
   );
@@ -53,7 +54,7 @@ export function DownloadPreview({
     source.connection_limit || settings.connections,
   );
   const [speed, setSpeed] = useState(
-    source.speed_limit_kib ?? settings.speed_limit_kib,
+    streaming ? 0 : (source.speed_limit_kib ?? settings.speed_limit_kib),
   );
   const [sha, setSha] = useState(source.expected_sha256 || "");
   const [info, setInfo] = useState<PreviewInfo | null>(null);
@@ -184,8 +185,8 @@ export function DownloadPreview({
                 queue: queue.trim(),
                 paused: mode === "queue",
                 start_at: start,
-                connection_limit: connections,
-                speed_limit_kib: speed,
+                connection_limit: streaming ? 1 : connections,
+                speed_limit_kib: streaming ? 0 : speed,
                 expected_sha256: sha || undefined,
               },
               remember,
@@ -371,6 +372,7 @@ export function DownloadPreview({
               </label>
               <input
                 id="preview-connections"
+                disabled={streaming}
                 type="number"
                 min="1"
                 max="16"
@@ -388,6 +390,7 @@ export function DownloadPreview({
               </label>
               <input
                 id="preview-speed"
+                disabled={streaming}
                 type="number"
                 min="0"
                 step="1"
@@ -406,10 +409,15 @@ export function DownloadPreview({
             onChange={(e) => setSha(e.target.value.trim())}
           />
           <p className="field-hint">
-            {label(
-              "These limits apply to this download only.",
-              "این محدودیت‌ها فقط برای همین دانلود اعمال می‌شوند.",
-            )}
+            {streaming
+              ? label(
+                  "Streaming video uses FFmpeg. Connection/rate limits are unavailable; pausing restarts the transfer.",
+                  "ویدیوی استریم با FFmpeg ذخیره می‌شود؛ محدودیت اتصال و سرعت ندارد و ادامه پس از توقف از ابتدا شروع می‌شود.",
+                )
+              : label(
+                  "These limits apply to this download only.",
+                  "این محدودیت‌ها فقط برای همین دانلود اعمال می‌شوند.",
+                )}
           </p>
         </details>
         <div className="preview-path">

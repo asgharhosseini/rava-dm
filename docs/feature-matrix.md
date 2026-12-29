@@ -31,7 +31,7 @@ IDM reference sources: [features](https://www.internetdownloadmanager.com/featur
 | ZIP preview | Not implemented | Archives download normally |
 | Site Grabber / full-site mirror | Not implemented | Extension can collect current-page direct links only |
 | Direct media links | Partial | Video buttons on direct files, dynamic players and permitted frames; no guaranteed player coverage |
-| HLS / DASH / live stream processing | Not implemented | No stream merging, conversion or DRM support |
+| Clear HLS / DASH and separate audio/video | Implemented with external FFmpeg | Observed HTTP sources only; MKV/MP4 stream copy; no DRM, SABR/POST or cookies; pause restarts; rate limits unavailable; live recording not separately verified |
 | Browser handoff | Implemented | Native Messaging ACK follows SQLite commit; protocol tests |
 | Browser automatic capture | Implemented, opt-in | Pause/search/ACK/cancel; failure resumes browser; excluded sites and private-download exclusion |
 | Browser live integration verification | Windows verified | Real native ping, video intake and capture in isolated Chromium; installed Chrome connection verified. Manual macOS browser testing remains outstanding |

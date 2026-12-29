@@ -37,6 +37,11 @@
   },
   "renderedEvidence": [
     {
+      "viewport": "1100x900",
+      "artifact": "media-blob-browser.png",
+      "observation": "0.4.0 isolated real Chromium with generated silent Blob video and two players: observed HTTP sources and HLS selection remain available after an actual worker restart. Native is explicitly mocked in this browser-only test; full native audio/video merging is separately verified by preview-integration-result-0.4.0.json."
+    },
+    {
       "viewport": "1220x820",
       "artifact": "installed-update-dialog-0.3.0.png",
       "observation": "Actual installed Windows 0.2.0 discovered and installed public 0.3.0 through the signed updater; cancellation/retry/restart and preservation of existing jobs/settings passed. See installed-updater-result-0.3.0.json."

@@ -4,7 +4,6 @@ import {
   captureDownload,
   excluded,
   parseSites,
-  mediaCandidate,
   awaitReview,
 } from "../shared/capture.js";
 
@@ -193,24 +192,6 @@ test("site exclusions include subdomains but not suffix lookalikes", () => {
   assert.equal(excluded("https://cdn.example.com/file", sites), true);
   assert.equal(excluded("https://example.com.evil.test/file", sites), false);
   assert.throws(() => parseSites("example.com/path"));
-});
-
-test("network video candidates exclude partial and adaptive fragments", () => {
-  const file = {
-    url: "https://example.com/clip.mp4",
-    statusCode: 200,
-    responseHeaders: [{ name: "Content-Type", value: "video/mp4" }],
-  };
-  assert.equal(mediaCandidate(file), true);
-  assert.equal(mediaCandidate({ ...file, statusCode: 206 }), false);
-  assert.equal(
-    mediaCandidate({ ...file, url: file.url + "?range=0-1000" }),
-    false,
-  );
-  assert.equal(
-    mediaCandidate({ ...file, url: "https://example.com/segment.m4s" }),
-    false,
-  );
 });
 
 test("browser cancellation failure after ACK keeps its transfer paused", async () => {
