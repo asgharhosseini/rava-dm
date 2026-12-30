@@ -51,6 +51,8 @@ export interface Settings {
   last_download_dir?: string | null;
   last_queue?: string;
   saved_queues?: string[];
+  downloads_paused?: boolean;
+  paused_queues?: string[];
 }
 export interface AddRequest {
   media?: { kind: "split" | "hls" | "dash"; audio_url?: string };

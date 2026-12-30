@@ -81,6 +81,8 @@ pub struct Settings {
     pub last_download_dir: Option<PathBuf>,
     pub last_queue: String,
     pub saved_queues: Vec<String>,
+    pub downloads_paused: bool,
+    pub paused_queues: Vec<String>,
 }
 
 impl Default for Settings {
@@ -100,6 +102,8 @@ impl Default for Settings {
             last_download_dir: None,
             last_queue: "Main queue".into(),
             saved_queues: vec!["Main queue".into()],
+            downloads_paused: false,
+            paused_queues: Vec::new(),
         }
     }
 }
@@ -117,9 +121,11 @@ impl Settings {
             .as_ref()
             .is_some_and(|p| !p.is_absolute())
             || self.saved_queues.len() > 100
+            || self.paused_queues.len() > 100
             || self
                 .saved_queues
                 .iter()
+                .chain(self.paused_queues.iter())
                 .chain(std::iter::once(&self.last_queue))
                 .any(|q| q.trim().is_empty() || q.len() > 80)
         {

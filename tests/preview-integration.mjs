@@ -262,7 +262,7 @@ try {
     () =>
       worker.evaluate(async () => {
         const cache =
-          (await chrome.storage.session.get("mediaCacheV2")).mediaCacheV2 || [];
+          (await chrome.storage.session.get("mediaCacheV3")).mediaCacheV3 || [];
         return cache.some(([, frames]) =>
           frames.some(([, sources]) => sources.some((s) => s.kind === "audio")),
         );

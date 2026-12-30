@@ -456,3 +456,151 @@ async fn startup_reconciles_a_crash_after_publication() {
     );
     reopened.shutdown().await;
 }
+
+#[tokio::test]
+async fn queue_hold_checkpoints_active_jobs_blocks_new_jobs_and_survives_restart() {
+    let server = server().await;
+    let temp = TempDir::new().unwrap();
+    let manager = Manager::open(&temp.path().join("data")).unwrap();
+    let config_before_pause = manager.settings().unwrap();
+    let request = |path: &str, queue: &str| AddRequest {
+        url: format!("{}{path}", server.base),
+        queue: Some(queue.into()),
+        directory: Some(temp.path().join("files")),
+        ..Default::default()
+    };
+    let a = manager.add(request("/slow", "Work")).await.unwrap();
+    let b = manager.add(request("/other", "Other")).await.unwrap();
+    manager.start();
+    wait_for(&manager, &a.id, |j| j.downloaded > 0).await;
+    manager.control_queue(Some("Work"), true).await.unwrap();
+    wait_for(&manager, &a.id, |j| j.status == Status::Paused).await;
+    assert_eq!(terminal(&manager, &b.id).await.status, Status::Completed);
+    let later = manager.add(request("/later", "Work")).await.unwrap();
+    // Saving a stale preferences form must not silently release a queue hold.
+    manager.save_settings(&config_before_pause).unwrap();
+    assert!(manager
+        .settings()
+        .unwrap()
+        .paused_queues
+        .contains(&"Work".into()));
+    manager.shutdown().await;
+    drop(manager);
+    let manager = Manager::open(&temp.path().join("data")).unwrap();
+    manager.start();
+    tokio::time::sleep(Duration::from_millis(650)).await;
+    assert_eq!(manager.get(&a.id).await.unwrap().status, Status::Paused);
+    assert_eq!(manager.get(&later.id).await.unwrap().status, Status::Queued);
+    manager.control_queue(Some("Work"), false).await.unwrap();
+    assert_eq!(terminal(&manager, &a.id).await.status, Status::Completed);
+    assert_eq!(
+        terminal(&manager, &later.id).await.status,
+        Status::Completed
+    );
+    assert_eq!(
+        std::fs::read(a.directory.join(a.filename)).unwrap(),
+        payload(1)
+    );
+    manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn global_hold_includes_future_jobs_and_resume_preserves_scheduled_times() {
+    let server = server().await;
+    let temp = TempDir::new().unwrap();
+    let manager = Manager::open(&temp.path().join("data")).unwrap();
+    manager.control_queue(None, true).await.unwrap();
+    let queued = manager
+        .add(AddRequest {
+            url: format!("{}/file", server.base),
+            directory: Some(temp.path().join("files")),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let when = rava_core::now() + 120;
+    let scheduled = manager
+        .add(AddRequest {
+            url: format!("{}/future", server.base),
+            directory: Some(temp.path().join("files")),
+            start_at: Some(when),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    manager.start();
+    tokio::time::sleep(Duration::from_millis(650)).await;
+    assert!(server.ranges.lock().unwrap().is_empty());
+    assert_eq!(
+        manager.get(&queued.id).await.unwrap().status,
+        Status::Queued
+    );
+    manager
+        .control_queue(Some("Main queue"), true)
+        .await
+        .unwrap();
+    manager.control_queue(None, false).await.unwrap();
+    assert!(manager.settings().unwrap().paused_queues.is_empty());
+    assert!(!manager.settings().unwrap().downloads_paused);
+    assert_eq!(
+        terminal(&manager, &queued.id).await.status,
+        Status::Completed
+    );
+    let scheduled = manager.get(&scheduled.id).await.unwrap();
+    assert_eq!(scheduled.status, Status::Scheduled);
+    assert_eq!(scheduled.start_at, Some(when));
+    manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn completed_cleanup_preserves_files_unconfirmed_jobs_and_retry_respects_holds() {
+    let server = server().await;
+    let temp = TempDir::new().unwrap();
+    let manager = Manager::open(&temp.path().join("data")).unwrap();
+    let request = |path: &str| AddRequest {
+        url: format!("{}{path}", server.base),
+        directory: Some(temp.path().join("files")),
+        ..Default::default()
+    };
+    let done = manager.add(request("/done")).await.unwrap();
+    let keep = manager.add(request("/keep")).await.unwrap();
+    let failed = manager.add(request("/bad-range")).await.unwrap();
+    manager.start();
+    assert_eq!(terminal(&manager, &done.id).await.status, Status::Completed);
+    assert_eq!(terminal(&manager, &keep.id).await.status, Status::Completed);
+    assert_eq!(terminal(&manager, &failed.id).await.status, Status::Failed);
+    manager.control_queue(None, true).await.unwrap();
+    assert_eq!(manager.retry_failed(None).await.unwrap(), 1);
+    assert_eq!(
+        manager
+            .clear_completed(&[done.id.clone(), failed.id.clone()])
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        manager
+            .clear_completed(std::slice::from_ref(&done.id))
+            .await
+            .unwrap(),
+        0
+    );
+    assert!(manager.get(&done.id).await.is_err());
+    assert_eq!(
+        manager.get(&keep.id).await.unwrap().status,
+        Status::Completed
+    );
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let failed = manager.get(&failed.id).await.unwrap();
+    assert_eq!(failed.status, Status::Queued);
+    assert!(failed.error.is_none());
+    assert_eq!(
+        std::fs::read(done.directory.join(done.filename)).unwrap(),
+        payload(1)
+    );
+    assert_eq!(
+        std::fs::read(keep.directory.join(keep.filename)).unwrap(),
+        payload(1)
+    );
+    manager.shutdown().await;
+}

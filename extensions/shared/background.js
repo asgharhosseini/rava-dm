@@ -8,8 +8,9 @@ const inFlight = new Set();
 const defaultState = { capture: false };
 const media = new Map();
 const navigation = new Map();
-const mediaReady = browserApi.storage.session.get("mediaCacheV2").then((s) => {
-  for (const [tab, frames] of s.mediaCacheV2 || [])
+const mediaReady = browserApi.storage.session.get("mediaCacheV3").then((s) => {
+  // V2 could contain rewritten range URLs. Do not revive those after an update.
+  for (const [tab, frames] of s.mediaCacheV3 || [])
     media.set(
       tab,
       new Map(frames.map(([id, sources]) => [id, availableSources(sources)])),
@@ -35,7 +36,7 @@ function updateMedia(action) {
         media.delete(first);
       }
       await browserApi.storage.session.set({
-        mediaCacheV2: [...media].map(([tab, frames]) => [tab, [...frames]]),
+        mediaCacheV3: [...media].map(([tab, frames]) => [tab, [...frames]]),
       });
       return value;
     });

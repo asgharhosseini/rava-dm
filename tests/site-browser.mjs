@@ -14,6 +14,8 @@ const sources = {
 const html = (data, linkedin = false) =>
   `<!doctype html><meta charset="utf-8"><title>Rava local player metadata fixture</title><style>body{background:#eef3f1;font:16px system-ui}video{display:block;width:480px;height:270px;background:#264b3e;margin:32px}</style><h1>Local player metadata fixture</h1><video controls></video>${linkedin ? `<code id="bpr-fixture" hidden>${JSON.stringify(data)}</code>` : `<script>window.ytInitialPlayerResponse=${JSON.stringify(data)}</script>`}`;
 const checks = [];
+const qaDirectory = process.env.RAVA_QA_OUTPUT_DIR || "docs/qa";
+await mkdir(qaDirectory, { recursive: true });
 const version = JSON.parse(
   await readFile("extensions/identity.json", "utf8"),
 ).version;
@@ -130,7 +132,9 @@ try {
   await expect(box.locator("[data-rava-quality-info]")).toContainText(
     "10.0 MiB",
   );
-  await page.screenshot({ path: `docs/qa/site-quality-picker-${version}.png` });
+  await page.screenshot({
+    path: path.join(qaDirectory, `site-quality-picker-${version}.png`),
+  });
   const worker =
     context.serviceWorkers()[0] ||
     (await context.waitForEvent("serviceworker"));
@@ -205,7 +209,7 @@ try {
     "YouTube SPA navigation clears old sources and reports the observed SABR/cipher-only limitation without a fake downloadable link",
   );
   await page.screenshot({
-    path: `docs/qa/site-player-limitation-${version}.png`,
+    path: path.join(qaDirectory, `site-player-limitation-${version}.png`),
   });
   await page.goto("https://www.linkedin.com/feed/update/fixture");
   const linked = page.locator("[data-rava-video]:visible").first();
@@ -238,7 +242,7 @@ try {
     passed: true,
   };
   await writeFile(
-    `docs/qa/site-browser-result-${version}.json`,
+    path.join(qaDirectory, `site-browser-result-${version}.json`),
     JSON.stringify(report, null, 2) + "\n",
   );
   console.log(JSON.stringify(report, null, 2));

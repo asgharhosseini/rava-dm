@@ -133,6 +133,7 @@ export function readSiteSources() {
                     (u.hostname === "googlevideo.com" ||
                       u.hostname.endsWith(".googlevideo.com")) &&
                     u.pathname.endsWith("/videoplayback") &&
+                    !u.searchParams.has("range") &&
                     original.searchParams.get("id") &&
                     u.searchParams.get("id") ===
                       original.searchParams.get("id") &&

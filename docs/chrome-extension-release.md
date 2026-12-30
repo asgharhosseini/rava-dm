@@ -1,13 +1,13 @@
-# Rava Connect 0.4.3 — choose video quality
+# Rava Connect 0.4.4
 
-[Download Chrome ZIP](https://github.com/asgharhosseini/rava-dm/releases/download/rava-connect-v0.4.3/Rava-Connect-Chrome-0.4.3.zip)
+- Whole-file URLs retain every original query byte.
+- Query-bounded playback fragments are excluded instead of rewriting their URL into an assumed whole-file URL.
+- Partial observations no longer replace independent whole-file player sources.
+- Session cache is refreshed so earlier rewritten URLs are not revived after the update.
+- Quality selection and the stable Chrome extension identity are preserved.
 
-- Choose among qualities and codec/container variants reported by the player.
-- Inspect resolution, FPS, codec, known size/bitrate and audio mode.
-- Select video plus matching audio; the review request preserves the selection and adds resolution to the filename.
-- Playback-only/unavailable formats remain visible and clearly labeled, with Send disabled. No download starts automatically.
-- Retains opaque LinkedIn MP4 detection, native review and stable Chrome ID.
+This is an HTTP correctness update, not a fix for the outstanding YouTube HTTP 403 failure. No universal YouTube download-success claim is made. Sources requiring protected transports remain unavailable.
 
-Requires Rava 0.4.0 or later. Replace files in the same folder and Reload in chrome://extensions. This is a developer-mode ZIP. Available source URLs can still fail during transfer: the outstanding YouTube HTTP 403 case is not claimed as fixed. No universal YouTube compatibility, signature deciphering, DRM, SABR transport or cookie forwarding is supplied.
+Included in [Rava 0.6.0](https://github.com/asgharhosseini/rava-dm/releases/tag/v0.6.0). Extract the Chrome ZIP into a permanent folder and use the normal Load unpacked or Reload action in Chrome. Existing preferences and Native Messaging identity are preserved.
 
-[Quality selection and limits](https://github.com/asgharhosseini/rava-dm/blob/main/docs/quality-selection.md) · [Verification](https://github.com/asgharhosseini/rava-dm/blob/main/docs/qa/verification-0.4.3.md)
+[Source](https://github.com/asgharhosseini/rava-dm) · [Support](https://donofa.ir/asgharhosseiniv)

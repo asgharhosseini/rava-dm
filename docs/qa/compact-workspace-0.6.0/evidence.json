@@ -1,0 +1,60 @@
+{
+  "contract": "../../compact-workspace-design.md — compact native download workspace; synthetic data and mocked desktop bridge for browser UI, real Rust HTTP transfer tests separately.",
+  "targetViewports": ["1365x900", "820x720", "390x844"],
+  "accessibility": {
+    "status": "pass",
+    "evidence": "Visible action names, keyboard focus/trap/Escape and restoration checked. Destructive confirmation initially focuses Cancel. Targeted light/dark text contrast and reduced motion checks passed. Not a full accessibility certification."
+  },
+  "responsive": {
+    "status": "pass",
+    "evidence": "Rendered long filenames at 1365x900, 820x720 and Persian RTL 390x844; document width stayed inside viewport. Queue chooser and pause/resume remain usable in narrow view. Desktop rows measured no more than 64 px."
+  },
+  "contentStates": {
+    "loading": {
+      "status": "pass",
+      "evidence": "Delayed snapshot keeps a stable aria-busy state and recovers to empty."
+    },
+    "empty": {
+      "status": "pass",
+      "evidence": "Empty preview offers New download; completion cleanup and retry are disabled without eligible items."
+    },
+    "error": {
+      "status": "pass",
+      "evidence": "Unavailable engine retains last snapshot and provides retry; mutation controls require online state."
+    },
+    "partial": {
+      "status": "pass",
+      "evidence": "Batch intake fixture accepts one URL and retains the rejected URL with an error; failures have a dedicated filter and explicit retry."
+    },
+    "success": {
+      "status": "pass",
+      "evidence": "History cleanup removes only confirmed completed IDs, preserving later completions. Rust local-server tests verify byte-exact files, SHA-256, queue checkpoint/resume and preservation of downloaded files after cleanup."
+    },
+    "permission": {
+      "status": "pass",
+      "evidence": "Browser-only preview disables engine controls and explains that real downloads require the desktop app. No user download history is used in screenshots."
+    }
+  },
+  "renderedEvidence": [
+    {
+      "viewport": "1365x900",
+      "artifact": "workspace-fixture-1365.png",
+      "observation": "Compact rows and visible all-download actions, failure filter, queue chooser, cleanup count and sorting; mock engine only."
+    },
+    {
+      "viewport": "820x720",
+      "artifact": "persian-dark-fixture-820.png",
+      "observation": "Persian dark RTL and long filenames fit the narrower workspace."
+    },
+    {
+      "viewport": "390x844",
+      "artifact": "compact-queue-held-390.png",
+      "observation": "Persian narrow layout retains queue picker, resume-queue action and persistent-hold feedback; full-page capture."
+    },
+    {
+      "viewport": "1365x900",
+      "artifact": "compact-clear-confirm.png",
+      "observation": "Counted fixed-ID history confirmation states files remain on disk; Cancel has initial keyboard focus."
+    }
+  ]
+}

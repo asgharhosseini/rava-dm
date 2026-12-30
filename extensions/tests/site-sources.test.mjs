@@ -160,6 +160,25 @@ test("uses an exact already-observed browser URL for the same resource/format wi
   assert.equal(other.sources[0].url, original);
 });
 
+test("partial playback observations do not replace an independent whole-file player URL", () => {
+  const original =
+    "https://r1.googlevideo.com/videoplayback?id=fixture-resource&itag=18&mime=video%2Fmp4&sig=a%2Fb%20C";
+  const r = read(
+    {
+      streamingData: {
+        formats: [{ url: original, itag: 18, mimeType: "video/mp4" }],
+      },
+    },
+    {
+      observed: [
+        { name: `${original}&range=0-999&clen=9000`, responseStatus: 206 },
+      ],
+    },
+  );
+  assert.equal(r.sources[0].url, original);
+  assert.equal(r.qualities[0].url, original);
+});
+
 test("quality catalog preserves reported resolutions, fps and size while separating reusable URLs from playback-only choices", () => {
   const r = read(
     {

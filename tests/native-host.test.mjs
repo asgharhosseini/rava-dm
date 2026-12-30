@@ -96,6 +96,37 @@ test("duplicate URLs, unknown fields, unknown commands and unsafe schemes fail c
   assert.match(responses[4].error, /Update Rava Connect/);
   assert.ok(responses.every((response) => response.ok === false));
 });
+
+test("native JSON framing and storage preserve opaque URL bytes and browser context", async () => {
+  const request = {
+    type: "prepare",
+    url: "https://example.test/owned.bin?opaque=a%2Fb%20C&x=a+b&x=a%20b&empty=&",
+    filename: "owned.bin",
+    referer: "https://page.example.test/watch?v=fixture",
+    user_agent: "Rava-Owned-Native-Fixture/1.0",
+  };
+  const result = await send([request]);
+  assert.equal(result.responses[0].ok, true);
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(path.join(root, "rava.db"), { readOnly: true });
+  try {
+    const row = db
+      .prepare("SELECT payload FROM intake WHERE id=?")
+      .get(result.responses[0].id);
+    const item = JSON.parse(row.payload);
+    assert.equal(item.request.url, request.url);
+    assert.equal(item.request.referer, request.referer);
+    assert.equal(item.request.user_agent, request.user_agent);
+    assert.equal(item.state, "awaiting");
+    assert.equal(
+      db.prepare("SELECT count(*) AS count FROM downloads").get().count,
+      0,
+    );
+  } finally {
+    db.close();
+  }
+  await send([{ type: "abort", id: result.responses[0].id }]);
+});
 test("unregistered extension origin is rejected before receiving messages", async () => {
   const result = await send(
     [{ type: "ping" }],

@@ -54,6 +54,8 @@ const base = `http://127.0.0.1:${server.address().port}`;
 const extensionPath = path.resolve("extensions/dist/chromium");
 let context;
 const checks = [];
+const qaDirectory = process.env.RAVA_QA_OUTPUT_DIR || "docs/qa";
+await mkdir(qaDirectory, { recursive: true });
 const extensionVersion = JSON.parse(
   await readFile("extensions/identity.json", "utf8"),
 ).version;
@@ -153,7 +155,7 @@ try {
     .locator("[data-rava-video]:visible")
     .first()
     .getAttribute("data-rava-instance");
-  await worker.evaluate(() => chrome.storage.session.remove("mediaCacheV2"));
+  await worker.evaluate(() => chrome.storage.session.remove("mediaCacheV3"));
   await worker.evaluate(async () => {
     const tabs = await chrome.tabs.query({});
     const tab = tabs.find((t) => t.url?.startsWith("http://127.0.0.1:"));
@@ -197,7 +199,7 @@ try {
     "A simulated legacy boolean/invalidated overlay plus an actual worker restart is repaired by opening the toolbar panel: live script reinjection hides stale overlays and restores resource-timing sources without navigation",
   );
   await page.screenshot({
-    path: `docs/qa/media-blob-browser-${extensionVersion}.png`,
+    path: path.join(qaDirectory, `media-blob-browser-${extensionVersion}.png`),
     animations: "disabled",
   });
   await page.goto(`${base}/new-page`);
@@ -225,7 +227,7 @@ try {
     passed: true,
   };
   await writeFile(
-    `docs/qa/media-browser-result-${extensionVersion}.json`,
+    path.join(qaDirectory, `media-browser-result-${extensionVersion}.json`),
     JSON.stringify(report, null, 2) + "\n",
   );
   console.log(JSON.stringify(report, null, 2));

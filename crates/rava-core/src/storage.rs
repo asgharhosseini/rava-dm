@@ -1,6 +1,6 @@
 use crate::{make_download, AddRequest, Download, Settings, Status};
 use anyhow::{bail, Context, Result};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use std::{
     path::{Path, PathBuf},
     sync::Mutex,
@@ -65,6 +65,57 @@ impl Store {
             .lock()
             .map_err(|_| anyhow::anyhow!("Storage lock failed"))?
             .execute("DELETE FROM downloads WHERE id=?1", [id])?;
+        Ok(())
+    }
+
+    pub(crate) fn delete_many(&self, ids: &[String]) -> Result<()> {
+        let mut conn = self
+            .connection
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Storage lock failed"))?;
+        let tx = conn.transaction()?;
+        for id in ids {
+            tx.execute("DELETE FROM downloads WHERE id=?1", [id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn save_many(&self, jobs: &[Download]) -> Result<()> {
+        let mut conn = self
+            .connection
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Storage lock failed"))?;
+        let tx = conn.transaction()?;
+        for job in jobs {
+            tx.execute(
+                "UPDATE downloads SET payload=?1 WHERE id=?2",
+                params![serde_json::to_string(job)?, job.id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn update_settings(&self, edit: impl FnOnce(&mut Settings)) -> Result<()> {
+        let mut conn = self
+            .connection
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Storage lock failed"))?;
+        let tx = conn.transaction()?;
+        let json: Option<String> = tx
+            .query_row("SELECT payload FROM settings WHERE id=1", [], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        let mut settings: Settings = json
+            .map(|s| serde_json::from_str(&s))
+            .transpose()?
+            .unwrap_or_default();
+        edit(&mut settings);
+        settings.validate()?;
+        tx.execute("INSERT INTO settings(id,payload) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload", [serde_json::to_string(&settings)?])?;
+        tx.commit()?;
         Ok(())
     }
 

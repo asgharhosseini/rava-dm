@@ -52,7 +52,11 @@ export function Modal({
           'button:not([disabled]), input:not([disabled]), textarea, select, a[href], summary, [tabindex="0"]',
         ),
       ].filter((el) => el.getClientRects().length > 0);
-    focusable()[0]?.focus();
+    const initial =
+      root.querySelector<HTMLElement>(
+        "[data-dialog-initial-focus]:not([disabled])",
+      ) || focusable()[0];
+    initial?.focus();
     function key(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();

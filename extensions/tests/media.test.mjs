@@ -39,15 +39,13 @@ test("ordinary byte-range video responses and extensionless files are detected",
     "audio",
   );
 });
-test("observed Google video range URLs retain signed bytes while selecting the whole resource", () => {
+test("query-bounded responses are not rewritten into invented whole-file URLs", () => {
   const url =
     "https://r1.googlevideo.com/videoplayback?id=clip&sig=a%2Fb%20C&range=0-999&clen=9000&mime=video%2Fmp4";
-  const result = mediaSource(response(url, "application/octet-stream", 206));
   assert.equal(
-    result.url,
-    "https://r1.googlevideo.com/videoplayback?id=clip&sig=a%2Fb%20C&clen=9000&mime=video%2Fmp4",
+    mediaSource(response(url, "application/octet-stream", 206)),
+    null,
   );
-  assert.equal(result.group, "clip");
   assert.equal(
     mediaSource(response(url.replace("&clen=9000", ""), "video/mp4", 206)),
     null,
@@ -62,6 +60,14 @@ test("observed Google video range URLs retain signed bytes while selecting the w
     ),
     null,
   );
+});
+test("whole-file URLs retain every query byte including repeated and empty parameters", () => {
+  const url =
+    "https://r1.googlevideo.com/videoplayback?id=clip&sig=a%2Fb%20C&mime=video%2Fmp4&x=a+b&x=a%20b&empty=&";
+  const result = mediaSource(response(url, "video/mp4", 206));
+  assert.equal(result.url, url);
+  assert.equal(result.group, "clip");
+  assert.equal(mediaSource(response(`${url}range=`, "video/mp4", 206)), null);
 });
 test("HLS and DASH manifests are distinct from media fragments", () => {
   assert.equal(

@@ -331,6 +331,9 @@ pub async fn preview_metadata(request: &AddRequest, settings: &Settings) -> Resu
     if let Some(referer) = &job.referer {
         head = head.header(reqwest::header::REFERER, referer);
     }
+    if let Some(agent) = &job.user_agent {
+        head = head.header(reqwest::header::USER_AGENT, agent);
+    }
     let response = head.send().await;
     let mut info = PreviewInfo {
         filename: job.filename,

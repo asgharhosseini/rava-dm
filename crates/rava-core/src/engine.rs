@@ -102,8 +102,8 @@ impl Manager {
     }
 
     async fn tick(self: &Arc<Self>) -> Result<()> {
-        let settings = self.store.settings()?;
         let mut state = self.inner.lock().await;
+        let settings = self.store.settings()?;
         if self.suspended.load(Ordering::SeqCst) {
             return Ok(());
         }
@@ -118,6 +118,8 @@ impl Manager {
             .iter()
             .filter(|j| {
                 matches!(j.status, Status::Queued | Status::Scheduled)
+                    && !settings.downloads_paused
+                    && !settings.paused_queues.contains(&j.queue)
                     && j.start_at.is_none_or(|t| t <= crate::now())
                     && !state.active.contains_key(&j.id)
             })
@@ -284,15 +286,128 @@ impl Manager {
         Ok(())
     }
 
+    /// Holds scheduling as well as running transfers; persists across restarts.
+    pub async fn control_queue(&self, queue: Option<&str>, paused: bool) -> Result<()> {
+        if queue.is_some_and(|q| q.trim().is_empty() || q.len() > 80) {
+            bail!("Invalid queue name");
+        }
+        let mut state = self.inner.lock().await;
+        let matches = |job: &Download| queue.is_none_or(|q| job.queue == q);
+        if !paused
+            && state.jobs.iter().any(|job| {
+                matches(job)
+                    && state
+                        .active
+                        .get(&job.id)
+                        .is_some_and(|token| token.is_cancelled())
+            })
+        {
+            bail!("Downloads are still saving their pause checkpoints. Try again shortly.");
+        }
+        self.store.update_settings(|settings| match queue {
+            None => {
+                settings.downloads_paused = paused;
+                if !paused {
+                    settings.paused_queues.clear();
+                }
+            }
+            Some(name) => {
+                settings.paused_queues.retain(|q| q != name);
+                if paused {
+                    settings.paused_queues.push(name.to_string());
+                }
+            }
+        })?;
+        let mut changed = Vec::new();
+        for job in state.jobs.iter().filter(|job| matches(job)) {
+            let mut next = job.clone();
+            if paused && state.active.contains_key(&job.id) {
+                next.status = Status::Pausing;
+                next.speed = 0;
+            } else if !paused && job.status == Status::Paused {
+                next.status = if job.start_at.is_some_and(|time| time > crate::now()) {
+                    Status::Scheduled
+                } else {
+                    Status::Queued
+                };
+                next.error = None;
+            } else {
+                continue;
+            }
+            changed.push(next);
+        }
+        self.store.save_many(&changed)?;
+        for job in changed {
+            if paused {
+                if let Some(token) = state.active.get(&job.id) {
+                    token.cancel();
+                }
+            }
+            if let Some(current) = state.jobs.iter_mut().find(|j| j.id == job.id) {
+                *current = job;
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn retry_failed(&self, queue: Option<&str>) -> Result<usize> {
+        let mut state = self.inner.lock().await;
+        let changed: Vec<_> = state
+            .jobs
+            .iter()
+            .filter(|job| job.status == Status::Failed && queue.is_none_or(|q| job.queue == q))
+            .map(|job| {
+                let mut next = job.clone();
+                next.status = Status::Queued;
+                next.error = None;
+                next
+            })
+            .collect();
+        self.store.save_many(&changed)?;
+        for job in &changed {
+            if let Some(current) = state.jobs.iter_mut().find(|j| j.id == job.id) {
+                *current = job.clone();
+            }
+        }
+        Ok(changed.len())
+    }
+
+    /// Removes only the confirmed history entries, never files on disk.
+    pub async fn clear_completed(&self, ids: &[String]) -> Result<usize> {
+        if ids.len() > 10000 {
+            bail!("Too many history entries in one request");
+        }
+        let mut state = self.inner.lock().await;
+        let requested: std::collections::HashSet<_> = ids.iter().collect();
+        let remove: Vec<_> = state
+            .jobs
+            .iter()
+            .filter(|job| {
+                job.status == Status::Completed
+                    && requested.contains(&job.id)
+                    && !state.active.contains_key(&job.id)
+            })
+            .map(|job| job.id.clone())
+            .collect();
+        self.store.delete_many(&remove)?;
+        let removed: std::collections::HashSet<_> = remove.iter().collect();
+        state.jobs.retain(|job| !removed.contains(&job.id));
+        Ok(remove.len())
+    }
+
     pub fn settings(&self) -> Result<Settings> {
         self.store.settings()
     }
     pub fn save_settings(&self, settings: &Settings) -> Result<()> {
-        let mut settings = settings.clone();
-        if self.store.settings()?.download_dir != settings.download_dir {
-            settings.last_download_dir = None;
-        }
-        self.store.save_settings(&settings)
+        self.store.update_settings(|current| {
+            let mut next = settings.clone();
+            next.downloads_paused = current.downloads_paused;
+            next.paused_queues = current.paused_queues.clone();
+            if current.download_dir != next.download_dir {
+                next.last_download_dir = None;
+            }
+            *current = next;
+        })
     }
 
     pub(crate) async fn update(&self, id: &str, edit: impl FnOnce(&mut Download)) -> Result<()> {

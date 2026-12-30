@@ -33,6 +33,7 @@ import {
   Play,
   Plus,
   Puzzle,
+  RotateCcw,
   Search,
   Settings2,
   Trash2,
@@ -61,6 +62,7 @@ type View =
   | "completed"
   | "scheduled"
   | "paused"
+  | "failed"
   | "settings"
   | "extensions"
   | "about";
@@ -89,7 +91,7 @@ export default function App() {
   const [data, setData] = useState<Snapshot>({
     downloads: [],
     settings: initialSettings,
-    version: "0.3.0",
+    version: "0.6.0",
   });
   const [view, setView] = useState<View>("all");
   const [extensionSetup, setExtensionSetup] = useState(false);
@@ -113,6 +115,9 @@ export default function App() {
     localStorage.getItem("rava-language") === "fa" ? "fa" : "en",
   );
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [clearIds, setClearIds] = useState<string[] | null>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [sort, setSort] = useState("newest");
   const [review, setReview] = useState<Intake | null>(null);
   const dismissedIntakes = useRef(new Set<string>());
   const latestSpeed = useRef(0);
@@ -143,6 +148,9 @@ export default function App() {
   }, [data.pending, review]);
   const closeDetail = useCallback(() => setDetailId(null), []);
   const closeConfirm = useCallback(() => setConfirmId(null), []);
+  const closeClear = useCallback(() => {
+    if (!batchBusy) setClearIds(null);
+  }, [batchBusy]);
 
   useEffect(() => {
     if (!desktop) return;
@@ -218,6 +226,17 @@ export default function App() {
       return next;
     });
   };
+  const batch = async (task: () => Promise<unknown>, message: string) => {
+    setBatchBusy(true);
+    try {
+      await run(async () => {
+        await task();
+        notify(message);
+      });
+    } finally {
+      setBatchBusy(false);
+    }
+  };
   function navigate(next: View) {
     setView(next);
     setCategory(null);
@@ -238,21 +257,41 @@ export default function App() {
       ...downloads.map((d) => d.queue),
     ]),
   ];
-  const visible = downloads.filter((job) => {
-    const stateMatch =
-      view === "all" ||
-      (view === "active" &&
-        ["downloading", "queued", "pausing"].includes(job.status)) ||
-      job.status === view;
-    return (
-      stateMatch &&
-      (!category || job.category === category) &&
-      (!queue || job.queue === queue) &&
-      `${job.filename} ${hostname(job.url)}`
-        .toLowerCase()
-        .includes(search.toLowerCase())
+  const visible = downloads
+    .filter((job) => {
+      const stateMatch =
+        view === "all" ||
+        (view === "active" &&
+          ["downloading", "queued", "pausing"].includes(job.status)) ||
+        job.status === view;
+      return (
+        stateMatch &&
+        (!category || job.category === category) &&
+        (!queue || job.queue === queue) &&
+        `${job.filename} ${hostname(job.url)}`
+          .toLowerCase()
+          .includes(search.toLowerCase())
+      );
+    })
+    .sort((a, b) =>
+      sort === "name"
+        ? a.filename.localeCompare(b.filename, localLanguage)
+        : sort === "largest"
+          ? (b.total || 0) - (a.total || 0)
+          : sort === "oldest"
+            ? a.created_at - b.created_at
+            : b.created_at - a.created_at,
     );
-  });
+  const pausedQueues = data.settings.paused_queues || [];
+  const allHeld = data.settings.downloads_paused === true;
+  const queueHeld = queue !== null && pausedQueues.includes(queue);
+  const completedInScope = downloads.filter(
+    (j) => j.status === "completed" && (!queue || j.queue === queue),
+  );
+  const failedInScope = downloads.filter(
+    (j) => j.status === "failed" && (!queue || j.queue === queue),
+  );
+  const mutationsDisabled = connection !== "online" || batchBusy;
   const detail = downloads.find((job) => job.id === detailId);
   const isList = !["settings", "extensions", "about"].includes(view);
   const heading = category
@@ -274,6 +313,7 @@ export default function App() {
     completed: downloads.filter((j) => j.status === "completed").length,
     scheduled: downloads.filter((j) => j.status === "scheduled").length,
     paused: downloads.filter((j) => j.status === "paused").length,
+    failed: downloads.filter((j) => j.status === "failed").length,
   };
 
   return (
@@ -299,6 +339,7 @@ export default function App() {
                 ["completed", Check],
                 ["scheduled", Clock3],
                 ["paused", Pause],
+                ["failed", CircleAlert],
               ] as [View, Icon][]
             ).map(([item, ItemIcon]) => (
               <button
@@ -350,6 +391,7 @@ export default function App() {
             {queueNames.map((name) => (
               <button
                 title={name === "Main queue" ? t("mainQueue") : name}
+                aria-label={name === "Main queue" ? t("mainQueue") : name}
                 key={name}
                 className={`nav-item ${queue === name ? "selected" : ""}`}
                 onClick={() => {
@@ -360,7 +402,14 @@ export default function App() {
               >
                 <ListOrdered size={17} />
                 <span>{name === "Main queue" ? t("mainQueue") : name}</span>
-                <span className="queue-dot" />
+                <span
+                  className={`queue-dot ${pausedQueues.includes(name) || allHeld ? "held" : ""}`}
+                  aria-label={t(
+                    pausedQueues.includes(name) || allHeld
+                      ? "paused"
+                      : "queueReady",
+                  )}
+                />
               </button>
             ))}
           </nav>
@@ -534,6 +583,109 @@ export default function App() {
               </div>
             </section>
             <section className="download-panel" aria-label={heading}>
+              <div
+                className="transfer-controls"
+                role="group"
+                aria-label={t("actions")}
+              >
+                <button
+                  className="compact-action"
+                  disabled={mutationsDisabled || allHeld}
+                  onClick={() =>
+                    void batch(() => api.controlQueue(null, true), t("allHeld"))
+                  }
+                >
+                  <Pause size={15} />
+                  {t("pauseAll")}
+                </button>
+                <button
+                  className="compact-action"
+                  disabled={
+                    mutationsDisabled ||
+                    downloads.some((j) => j.status === "pausing") ||
+                    !(
+                      allHeld ||
+                      pausedQueues.length ||
+                      downloads.some((j) => j.status === "paused")
+                    )
+                  }
+                  onClick={() =>
+                    void batch(
+                      () => api.controlQueue(null, false),
+                      t("batchResumeDone"),
+                    )
+                  }
+                >
+                  <Play size={15} />
+                  {t("resumeAll")}
+                </button>
+                <select
+                  className="queue-picker"
+                  aria-label={t("queueFilter")}
+                  value={queue || ""}
+                  onChange={(event) => {
+                    setQueue(event.target.value || null);
+                    setView("all");
+                    setCategory(null);
+                  }}
+                >
+                  <option value="">{t("allQueues")}</option>
+                  {queueNames.map((name) => (
+                    <option key={name} value={name}>
+                      {name === "Main queue" ? t("mainQueue") : name}
+                    </option>
+                  ))}
+                </select>
+                {queue && (
+                  <button
+                    className={`compact-action ${queueHeld ? "held" : ""}`}
+                    disabled={
+                      mutationsDisabled ||
+                      (queueHeld &&
+                        downloads.some(
+                          (j) => j.queue === queue && j.status === "pausing",
+                        ))
+                    }
+                    onClick={() =>
+                      void batch(
+                        () => api.controlQueue(queue, !queueHeld),
+                        t(queueHeld ? "batchResumeDone" : "batchPauseDone"),
+                      )
+                    }
+                  >
+                    {queueHeld ? <Play size={15} /> : <Pause size={15} />}
+                    {t(queueHeld ? "resumeQueue" : "pauseQueue")}
+                  </button>
+                )}
+                <span className="control-spacer" />
+                <button
+                  className="compact-action"
+                  disabled={mutationsDisabled || !failedInScope.length}
+                  onClick={() =>
+                    void batch(() => api.retryFailed(queue), t("retriedFailed"))
+                  }
+                >
+                  <RotateCcw size={15} />
+                  {t("retryFailed")}
+                </button>
+                <button
+                  className="compact-action danger-hover"
+                  disabled={mutationsDisabled || !completedInScope.length}
+                  onClick={() => setClearIds(completedInScope.map((j) => j.id))}
+                >
+                  <Trash2 size={15} />
+                  {t("clearCompleted")}
+                  <span className="action-count">
+                    {completedInScope.length}
+                  </span>
+                </button>
+              </div>
+              {(allHeld || queueHeld) && (
+                <div className="queue-hold-notice" role="status">
+                  <Pause size={14} />
+                  {t(allHeld ? "allHeld" : "queueHeld")}
+                </div>
+              )}
               <div className="list-toolbar">
                 <div className="list-tabs">
                   {(["all", "active", "completed"] as View[]).map((item) => (
@@ -568,52 +720,17 @@ export default function App() {
                       </button>
                     )}
                   </div>
-                  <button
-                    className="icon-button toolbar-action"
-                    title={t("pauseAll")}
-                    aria-label={t("pauseAll")}
-                    disabled={
-                      !visible.some((j) =>
-                        ["downloading", "queued", "scheduled"].includes(
-                          j.status,
-                        ),
-                      )
-                    }
-                    onClick={() =>
-                      void run(async () => {
-                        for (const job of visible.filter((j) =>
-                          ["downloading", "queued", "scheduled"].includes(
-                            j.status,
-                          ),
-                        ))
-                          await api.control(job.id, "pause");
-                        notify(t("batchPauseDone"));
-                      })
-                    }
+                  <select
+                    className="sort-select"
+                    aria-label={t("sortDownloads")}
+                    value={sort}
+                    onChange={(e) => setSort(e.target.value)}
                   >
-                    <Pause size={17} />
-                  </button>
-                  <button
-                    className="icon-button toolbar-action"
-                    title={t("resumeAll")}
-                    aria-label={t("resumeAll")}
-                    disabled={
-                      !visible.some((j) =>
-                        ["paused", "failed"].includes(j.status),
-                      )
-                    }
-                    onClick={() =>
-                      void run(async () => {
-                        for (const job of visible.filter((j) =>
-                          ["paused", "failed"].includes(j.status),
-                        ))
-                          await api.control(job.id, "resume");
-                        notify(t("batchResumeDone"));
-                      })
-                    }
-                  >
-                    <Play size={17} />
-                  </button>
+                    <option value="newest">{t("newestFirst")}</option>
+                    <option value="oldest">{t("oldestFirst")}</option>
+                    <option value="name">{t("filenameOrder")}</option>
+                    <option value="largest">{t("largestFirst")}</option>
+                  </select>
                 </div>
               </div>
               <div className="table-scroll">
@@ -653,10 +770,12 @@ export default function App() {
                               <span
                                 className={`file-icon type-${job.category.toLowerCase()}`}
                               >
-                                <FileIcon size={21} />
+                                <FileIcon size={18} />
                               </span>
                               <span className="file-description">
-                                <strong dir="auto">{job.filename}</strong>
+                                <strong dir="auto" title={job.filename}>
+                                  {job.filename}
+                                </strong>
                                 <span>
                                   {hostname(job.url)}
                                   <span className="source-divider">·</span>
@@ -727,7 +846,9 @@ export default function App() {
                                   aria-label={`${t(inFlight ? "pause" : "resume")}: ${job.filename}`}
                                   disabled={
                                     job.status === "pausing" ||
-                                    busyIds.has(job.id)
+                                    busyIds.has(job.id) ||
+                                    connection !== "online" ||
+                                    batchBusy
                                   }
                                   onClick={() =>
                                     void control(
@@ -752,7 +873,10 @@ export default function App() {
                                 disabled={
                                   ["downloading", "pausing"].includes(
                                     job.status,
-                                  ) || busyIds.has(job.id)
+                                  ) ||
+                                  busyIds.has(job.id) ||
+                                  connection !== "online" ||
+                                  batchBusy
                                 }
                                 onClick={() => setConfirmId(job.id)}
                               >
@@ -931,6 +1055,48 @@ export default function App() {
           refresh={refresh}
         />
       )}
+      {clearIds && (
+        <Modal
+          title={t("clearCompleted")}
+          role="alertdialog"
+          t={t}
+          onClose={closeClear}
+        >
+          <div className="confirmation-body">
+            <p>{t("clearCompletedConfirm")}</p>
+            <strong>
+              {clearIds.length} {t("downloads")}
+            </strong>
+            <div className="modal-footer">
+              <button
+                className="button secondary"
+                data-dialog-initial-focus
+                disabled={batchBusy}
+                onClick={closeClear}
+              >
+                {t("cancel")}
+              </button>
+              <button
+                className="button danger"
+                disabled={batchBusy}
+                onClick={() =>
+                  void batch(async () => {
+                    await api.clearCompleted(clearIds);
+                    setClearIds(null);
+                  }, t("clearedCompleted"))
+                }
+              >
+                {batchBusy ? (
+                  <LoaderCircle size={16} className="spin" />
+                ) : (
+                  <Trash2 size={16} />
+                )}
+                {t("clearCompleted")}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {confirmId && (
         <Modal
           title={t("remove")}
@@ -943,7 +1109,7 @@ export default function App() {
             <div className="modal-footer">
               <button
                 className="button secondary"
-                autoFocus
+                data-dialog-initial-focus
                 onClick={() => setConfirmId(null)}
               >
                 {t("cancel")}

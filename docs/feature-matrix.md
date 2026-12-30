@@ -1,4 +1,4 @@
-# Feature matrix — 0.1.0 alpha
+# Feature matrix — source implementation
 
 This matrix distinguishes source implementation from platform verification. Windows core tests and UI tests run locally. macOS shares the code and has a universal build workflow; consult GitHub Actions for the actual build result. Mock-engine UI tests are not native integration tests.
 
@@ -18,7 +18,9 @@ IDM reference sources: [features](https://www.internetdownloadmanager.com/featur
 | SHA-256 integrity | Added capability | Hash every completed file; optional expected checksum prevents publication on mismatch |
 | Atomic file output | Added capability | No-clobber atomic publication; existing file test |
 | Speed / ETA / segment display | Implemented | Derived from engine bytes, not simulated activity |
-| Queues | Partial | Named FIFO groups, filtering, pause/resume group; global concurrency, no per-queue budget or priority editor |
+| Queues | Partial | Named FIFO groups; persistent queue/global holds stop current and future jobs; resume preserves scheduled times. No per-queue budget or priority editor |
+| Clear completed history | Implemented | Counted confirmation with fixed IDs; later completions and downloaded files are preserved |
+| Retry failed downloads | Implemented | Explicit global/queue retry; scheduling holds remain in effect |
 | Scheduling | Partial | Per-item one-time timestamp; due work starts after sleep when the app is running |
 | Recurring / sync queues | Not implemented | No daily/weekly recurrence, file synchronization or wake scheduler |
 | Shutdown / disconnect / dial-up | Not implemented | No hidden power/network changes; obsolete dial-up behavior intentionally absent |
@@ -27,7 +29,8 @@ IDM reference sources: [features](https://www.internetdownloadmanager.com/featur
 | Numbered batch URL templates | Not implemented | Use explicit line-separated URLs |
 | Drag-and-drop / clipboard watch | Not implemented | Standard text paste remains available |
 | Search, history, file properties | Implemented | Search filename/domain, status/category/queue filtering, source/path/hash details |
-| Custom columns / sorting / skins | Not implemented | Stable responsive table, fixed columns |
+| Sorting | Implemented | Newest, oldest, filename and largest first; works with search/category/queue filters |
+| Custom columns / skins | Not implemented | Compact responsive table, fixed columns; light/dark/system themes |
 | ZIP preview | Not implemented | Archives download normally |
 | Site Grabber / full-site mirror | Not implemented | Extension can collect current-page direct links only |
 | Direct media links | Partial | Video buttons on direct files, dynamic players and permitted frames; no guaranteed player coverage |

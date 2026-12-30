@@ -34,31 +34,13 @@ export function mediaSource(details) {
       if (/^video\/(mp4|webm|ogg|quicktime)$/.test(declared)) kind = "video";
       else if (/^audio\/(mp4|webm|ogg|mpeg)$/.test(declared)) kind = "audio";
       else return null;
-      const range = url.searchParams.get("range");
-      if (range) {
-        // Only Google's observed complete videoplayback endpoint has a known
-        // whole-resource range parameter. Preserve every other signed byte.
-        if (
-          !(
-            url.hostname === "googlevideo.com" ||
-            url.hostname.endsWith(".googlevideo.com")
-          ) ||
-          !/^\d+-\d*$/.test(range) ||
-          !/^\d+$/.test(url.searchParams.get("clen") || "")
-        )
-          return null;
-      }
+      // A query-bounded response is not a reusable whole-file URL. Deleting a
+      // parameter can invalidate a signed URL or change which bytes it denotes.
+      // Only accept an independently reported whole-file source, unchanged.
+      if (url.searchParams.has("range")) return null;
     }
-    const normalized =
-      kind === "video" || kind === "audio"
-        ? details.url
-            .replace(/([?&])range=[^&#]*(&?)/, (_m, before, after) =>
-              after ? before : before === "?" ? "?" : "",
-            )
-            .replace(/\?$/, "")
-        : details.url;
     return {
-      url: normalized,
+      url: details.url,
       kind,
       mime,
       group: url.hostname.endsWith(".googlevideo.com")

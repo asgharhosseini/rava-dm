@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 
-const screenshotDir = "docs/qa";
+const screenshotDir = process.env.RAVA_QA_OUTPUT_DIR || "docs/qa";
 async function mockEngine(page: Page, populated = true, delay = 0) {
   await page.addInitScript(
     ({ populated, delay }) => {
@@ -17,6 +17,8 @@ async function mockEngine(page: Page, populated = true, delay = 0) {
         last_download_dir: null as string | null,
         last_queue: "Main queue",
         saved_queues: ["Main queue"],
+        downloads_paused: false,
+        paused_queues: [] as string[],
       };
       const baseline = {
         directory: "C:\\Downloads\\Rava",
@@ -74,14 +76,19 @@ async function mockEngine(page: Page, populated = true, delay = 0) {
       let firstSnapshot = true;
       const pending: Record<string, unknown>[] = [];
       let nextIntake = 0;
+      (window as any).controlCalls = [];
       const invoke = async (command: string, args: Record<string, unknown>) => {
+        if (
+          ["control_queue", "retry_failed", "clear_completed"].includes(command)
+        )
+          (window as any).controlCalls.push({ command, args });
         if (command === "snapshot") {
           if (firstSnapshot && delay) {
             await new Promise((resolve) => setTimeout(resolve, delay));
             firstSnapshot = false;
           }
           if (unavailable) throw "Engine unavailable (test fixture)";
-          return { downloads, settings, pending, version: "0.3.0" };
+          return { downloads, settings, pending, version: "0.6.0" };
         }
         if (command === "save_settings") {
           Object.assign(settings, args.settings);
@@ -178,6 +185,50 @@ async function mockEngine(page: Page, populated = true, delay = 0) {
             item.status = args.action === "pause" ? "paused" : "queued";
           return;
         }
+        if (command === "control_queue") {
+          const paused = args.paused === true;
+          if (args.queue === null) {
+            settings.downloads_paused = paused;
+            if (!paused) settings.paused_queues = [];
+          } else {
+            settings.paused_queues = settings.paused_queues.filter(
+              (q) => q !== args.queue,
+            );
+            if (paused) settings.paused_queues.push(String(args.queue));
+          }
+          for (const job of downloads.filter(
+            (j) => args.queue === null || j.queue === args.queue,
+          )) {
+            if (paused && job.status === "downloading") job.status = "paused";
+            if (!paused && job.status === "paused") job.status = "queued";
+          }
+          return;
+        }
+        if (command === "clear_completed") {
+          const ids = args.ids as string[];
+          for (let i = downloads.length - 1; i >= 0; i--)
+            if (
+              downloads[i].status === "completed" &&
+              ids.includes(String(downloads[i].id))
+            )
+              downloads.splice(i, 1);
+          return ids.length;
+        }
+        if (command === "retry_failed") {
+          for (const job of downloads.filter(
+            (j) =>
+              j.status === "failed" &&
+              (args.queue === null || j.queue === args.queue),
+          )) {
+            job.status = "queued";
+            job.error = null;
+          }
+          return 1;
+        }
+        if (command === "test_job_state") {
+          const job = downloads.find((j) => j.id === args.id);
+          if (job) job.status = args.status;
+        }
         if (command === "test_offline") unavailable = true;
         return;
       };
@@ -262,6 +313,9 @@ test("browser preview is honest, modal is keyboard accessible, and desktop is re
   await expect(
     page.getByText("Browser preview", { exact: true }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Pause all", exact: true }),
+  ).toBeDisabled();
   await expect(
     page.getByRole("heading", { name: "Your next download starts here." }),
   ).toBeVisible();
@@ -397,6 +451,22 @@ test("Persian, theme preferences, narrow layouts, and long filenames", async ({
     .toBe(true);
   await page.screenshot({
     path: `${screenshotDir}/persian-dark-fixture-390.png`,
+    fullPage: true,
+  });
+  await page
+    .getByLabel("انتخاب صف", { exact: true })
+    .selectOption("Main queue");
+  await page.getByRole("button", { name: "توقف صف", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "ادامهٔ صف", exact: true }),
+  ).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    )
+    .toBe(true);
+  await page.screenshot({
+    path: `${screenshotDir}/compact-queue-held-390.png`,
     fullPage: true,
   });
   await page.getByRole("button", { name: "دانلود جدید", exact: true }).click();
@@ -684,5 +754,106 @@ test("Chrome setup requires consent and explains the final browser step", async 
       ),
     ),
   ).toBe(true);
-  await page.screenshot({ path: "docs/qa/chrome-setup-guide.png" });
+  await page.screenshot({ path: `${screenshotDir}/chrome-setup-guide.png` });
+});
+
+test("compact rows, global controls ignore search, queue hold and retry remain explicit", async ({
+  page,
+}) => {
+  await mockEngine(page);
+  await page.goto("/");
+  await expect(page.locator("tbody tr")).toHaveCount(3);
+  const row = await page.locator("tbody tr").first().boundingBox();
+  expect(row!.height).toBeLessThanOrEqual(64);
+  await page.getByLabel("Search downloads…").fill("reference");
+  await page.getByRole("button", { name: "Pause all", exact: true }).click();
+  await expect(
+    page
+      .getByText("All downloads are paused. New downloads will wait too.", {
+        exact: true,
+      })
+      .first(),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => (window as any).controlCalls.at(-1)),
+  ).toEqual({ command: "control_queue", args: { queue: null, paused: true } });
+  await page.getByRole("button", { name: "Resume all", exact: true }).click();
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await page.getByRole("button", { name: "Main queue", exact: true }).click();
+  await page.getByRole("button", { name: "Pause queue", exact: true }).click();
+  await expect(
+    page
+      .getByText("This queue is paused. New downloads in it will wait too.", {
+        exact: true,
+      })
+      .first(),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => (window as any).controlCalls.at(-1)),
+  ).toEqual({
+    command: "control_queue",
+    args: { queue: "Main queue", paused: true },
+  });
+  await page.screenshot({
+    path: `${screenshotDir}/compact-queue-held-1365.png`,
+    fullPage: true,
+  });
+  await page.getByRole("button", { name: "Resume queue", exact: true }).click();
+  await page.evaluate(() =>
+    (window as any).__TAURI_INTERNALS__.invoke("test_job_state", {
+      id: "test-1",
+      status: "failed",
+    }),
+  );
+  await page.getByRole("button", { name: "Retry failed", exact: true }).click();
+  await expect(page.locator(".status-failed")).toHaveCount(0);
+  await page.getByLabel("Sort downloads").selectOption("name");
+  await expect(page.locator(".file-description strong").first()).toContainText(
+    "A-very-long",
+  );
+  await page.screenshot({
+    path: `${screenshotDir}/compact-controls-1365.png`,
+    fullPage: true,
+  });
+});
+
+test("completed cleanup confirms a fixed list and preserves later completions", async ({
+  page,
+}) => {
+  await mockEngine(page);
+  await page.goto("/");
+  const clear = page.getByRole("button", { name: /^Clear completed/ });
+  await clear.click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText("Downloaded files stay on disk");
+  await expect(dialog).toContainText("1 downloads");
+  await dialog.evaluate((el) =>
+    Promise.all(
+      el.getAnimations().map((animation) => animation.finished.catch(() => {})),
+    ),
+  );
+  await page.screenshot({ path: `${screenshotDir}/compact-clear-confirm.png` });
+  await expect(
+    dialog.getByRole("button", { name: "Cancel", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("tbody tr")).toHaveCount(3);
+  await expect(clear).toBeFocused();
+  await clear.click();
+  await page.evaluate(() =>
+    (window as any).__TAURI_INTERNALS__.invoke("test_job_state", {
+      id: "test-3",
+      status: "completed",
+    }),
+  );
+  await dialog
+    .getByRole("button", { name: "Clear completed", exact: true })
+    .click();
+  await expect(page.locator("tbody tr")).toHaveCount(2);
+  expect(
+    await page.evaluate(() => (window as any).controlCalls.at(-1)),
+  ).toEqual({ command: "clear_completed", args: { ids: ["test-2"] } });
+  await expect(
+    page.locator(".file-description strong").filter({ hasText: "A-very-long" }),
+  ).toBeVisible();
 });

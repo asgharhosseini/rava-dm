@@ -40,6 +40,11 @@ export const api = {
   decline: (id: string) => invoke<Intake>("decline_intake", { id }),
   control: (id: string, action: "pause" | "resume" | "remove") =>
     invoke<void>("control_download", { id, action }),
+  controlQueue: (queue: string | null, paused: boolean) =>
+    invoke<void>("control_queue", { queue, paused }),
+  retryFailed: (queue: string | null) =>
+    invoke<number>("retry_failed", { queue }),
+  clearCompleted: (ids: string[]) => invoke<number>("clear_completed", { ids }),
   replaceUrl: (id: string, url: string) =>
     invoke<void>("replace_url", { id, url }),
   saveSettings: (settings: Settings) =>

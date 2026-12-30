@@ -2521,3 +2521,200 @@ body {
   line-height: 1.9;
   color: var(--muted);
 }
+
+/* Compact workspace: reduce row chrome and whitespace, keep readable labels. */
+.downloads-page {
+  padding-block: 24px 16px;
+}
+.page-header {
+  margin-bottom: 16px;
+}
+.page-subtitle {
+  margin-top: 6px;
+}
+.stats-strip {
+  padding-block: 14px;
+  margin-bottom: 18px;
+}
+.transfer-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.compact-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.compact-action:not(:disabled):hover {
+  background: var(--green-wash);
+  color: var(--green);
+}
+.compact-action.danger-hover:not(:disabled):hover {
+  color: var(--red);
+  background: var(--red-wash);
+}
+.compact-action.held {
+  color: var(--orange);
+  border-color: var(--border);
+}
+.control-spacer {
+  flex: 1;
+}
+.action-count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.queue-hold-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  color: var(--orange);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.queue-hold-notice svg {
+  flex-shrink: 0;
+}
+.queue-dot.held {
+  background: var(--orange);
+}
+.sort-select {
+  width: auto;
+  max-width: 142px;
+  height: 32px;
+  padding: 4px 7px;
+  font-size: 11px;
+  border-color: var(--border);
+  background: var(--input);
+  color: var(--text);
+}
+.queue-picker {
+  width: auto;
+  max-width: 165px;
+  min-height: 32px;
+  font-size: 11px;
+  padding: 4px 8px;
+  border-color: var(--border);
+  background: var(--input);
+  color: var(--text);
+}
+.list-toolbar {
+  min-height: 54px;
+}
+.download-table td {
+  height: 60px;
+  padding-block: 8px;
+}
+.download-table .file-icon {
+  width: 28px;
+  height: 32px;
+  border-radius: 5px;
+}
+.download-table .file-icon svg {
+  width: 17px;
+  height: 17px;
+}
+.file-cell {
+  gap: 9px;
+}
+.file-description strong {
+  font-size: 12px;
+  line-height: 1.4;
+}
+.file-description > span {
+  margin-top: 2px;
+  font-size: 10px;
+}
+.size-cell small,
+.speed-cell small {
+  margin-top: 3px;
+}
+.progress-caption {
+  margin-bottom: 5px;
+}
+.row-actions .icon-button {
+  min-width: 28px;
+  height: 30px;
+}
+.row-error {
+  margin-top: 3px;
+}
+.list-footer {
+  padding-block: 10px;
+}
+@media (max-width: 900px) {
+  .list-toolbar {
+    padding-block: 6px 9px;
+    gap: 6px;
+  }
+  .list-tools {
+    min-width: 0;
+  }
+  .search-box {
+    min-width: 0;
+  }
+}
+@media (max-width: 600px) {
+  .transfer-controls {
+    padding: 8px;
+    gap: 4px;
+  }
+  .control-spacer {
+    display: none;
+  }
+  .compact-action {
+    flex: 1 1 auto;
+    font-size: 11px;
+    padding-inline: 6px;
+  }
+  .sort-select {
+    max-width: 118px;
+  }
+  .download-table th:first-child {
+    width: 47%;
+  }
+  .download-table th:nth-child(3) {
+    width: 28%;
+  }
+  .download-table th:nth-child(5),
+  .download-table td:nth-child(5) {
+    display: table-cell;
+    width: 25%;
+  }
+  .download-table td:last-child {
+    padding-inline: 4px;
+  }
+  .file-description strong {
+    font-size: 11px;
+  }
+  .file-description > span {
+    font-size: 9px;
+  }
+  .download-table .file-icon {
+    display: none;
+  }
+  .queue-hold-notice {
+    padding-inline: 10px;
+    font-size: 11px;
+  }
+}
+@media (pointer: coarse) {
+  .compact-action,
+  .row-actions .icon-button {
+    min-height: 44px;
+  }
+}

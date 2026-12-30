@@ -114,6 +114,34 @@ async fn replace_url(engine: State<'_, Engine>, id: String, url: String) -> Comm
 }
 
 #[tauri::command]
+async fn control_queue(
+    engine: State<'_, Engine>,
+    queue: Option<String>,
+    paused: bool,
+) -> CommandResult<()> {
+    engine
+        .control_queue(queue.as_deref(), paused)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn retry_failed(engine: State<'_, Engine>, queue: Option<String>) -> CommandResult<usize> {
+    engine
+        .retry_failed(queue.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn clear_completed(engine: State<'_, Engine>, ids: Vec<String>) -> CommandResult<usize> {
+    engine
+        .clear_completed(&ids)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn save_settings(engine: State<'_, Engine>, settings: Settings) -> CommandResult<()> {
     engine.save_settings(&settings).map_err(|e| e.to_string())
 }
@@ -248,6 +276,9 @@ fn main() {
             confirm_intake,
             decline_intake,
             control_download,
+            control_queue,
+            retry_failed,
+            clear_completed,
             replace_url,
             save_settings,
             open_folder,
