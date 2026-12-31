@@ -35,7 +35,12 @@ export function DownloadPreview({
     source.directory || settings.last_download_dir || settings.download_dir,
   );
   const [queue, setQueue] = useState(
-    source.queue || settings.last_queue || "Main queue",
+    source.queue ||
+      (settings.remember_last_queue !== false
+        ? settings.last_queue
+        : settings.default_queue) ||
+      settings.default_queue ||
+      "Main queue",
   );
   const [remember, setRemember] = useState(Boolean(settings.last_download_dir));
   const [mode, setMode] = useState(

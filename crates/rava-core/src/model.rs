@@ -83,6 +83,9 @@ pub struct Settings {
     pub saved_queues: Vec<String>,
     pub downloads_paused: bool,
     pub paused_queues: Vec<String>,
+    pub show_completion_dialogs: bool,
+    pub default_queue: String,
+    pub remember_last_queue: bool,
 }
 
 impl Default for Settings {
@@ -104,6 +107,9 @@ impl Default for Settings {
             saved_queues: vec!["Main queue".into()],
             downloads_paused: false,
             paused_queues: Vec::new(),
+            show_completion_dialogs: true,
+            default_queue: "Main queue".into(),
+            remember_last_queue: true,
         }
     }
 }
@@ -113,6 +119,9 @@ impl Settings {
         if !(1..=16).contains(&self.max_downloads) || !(1..=16).contains(&self.connections) {
             bail!("Concurrency must be between 1 and 16");
         }
+        if self.speed_limit_kib > 1_000_000_000 {
+            bail!("Speed limit is too large");
+        }
         if !self.download_dir.is_absolute() {
             bail!("Choose an absolute download directory");
         }
@@ -120,13 +129,14 @@ impl Settings {
             .last_download_dir
             .as_ref()
             .is_some_and(|p| !p.is_absolute())
-            || self.saved_queues.len() > 100
-            || self.paused_queues.len() > 100
+            || self.saved_queues.len() > 1000
+            || self.paused_queues.len() > 1000
             || self
                 .saved_queues
                 .iter()
                 .chain(self.paused_queues.iter())
                 .chain(std::iter::once(&self.last_queue))
+                .chain(std::iter::once(&self.default_queue))
                 .any(|q| q.trim().is_empty() || q.len() > 80)
         {
             bail!("Invalid saved download preferences");
@@ -150,6 +160,30 @@ impl Settings {
         }
         Ok(())
     }
+}
+
+pub fn queue_name(value: &str) -> Result<String> {
+    let name = value.trim();
+    if name.is_empty() || name.len() > 80 || name.chars().any(char::is_control) {
+        bail!("Queue names must contain 1–80 bytes without control characters");
+    }
+    Ok(name.to_string())
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum QueueEdit {
+    Create {
+        name: String,
+    },
+    Rename {
+        name: String,
+        new_name: String,
+    },
+    Delete {
+        name: String,
+        target: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -315,10 +349,11 @@ pub fn make_download(request: AddRequest, settings: &Settings) -> Result<Downloa
     if !directory.is_absolute() {
         bail!("Download directory must be absolute");
     }
-    let queue = request.queue.unwrap_or_else(|| "Main queue".into());
-    if queue.trim().is_empty() || queue.len() > 80 {
-        bail!("Queue name must contain 1–80 characters");
-    }
+    let queue = queue_name(
+        &request
+            .queue
+            .unwrap_or_else(|| settings.default_queue.clone()),
+    )?;
     let status = if request.paused.unwrap_or(false) {
         Status::Paused
     } else if request.start_at.is_some_and(|time| time > now()) {

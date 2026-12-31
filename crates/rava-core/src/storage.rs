@@ -33,6 +33,7 @@ impl Store {
             CREATE TABLE IF NOT EXISTS downloads (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS intake (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS completion_notices (id TEXT PRIMARY KEY);
             PRAGMA user_version=1;")?;
         Ok(Self {
             connection: Mutex::new(connection),
@@ -61,11 +62,7 @@ impl Store {
     }
 
     pub fn delete(&self, id: &str) -> Result<()> {
-        self.connection
-            .lock()
-            .map_err(|_| anyhow::anyhow!("Storage lock failed"))?
-            .execute("DELETE FROM downloads WHERE id=?1", [id])?;
-        Ok(())
+        self.delete_many(&[id.to_string()])
     }
 
     pub(crate) fn delete_many(&self, ids: &[String]) -> Result<()> {
@@ -75,6 +72,7 @@ impl Store {
             .map_err(|_| anyhow::anyhow!("Storage lock failed"))?;
         let tx = conn.transaction()?;
         for id in ids {
+            tx.execute("DELETE FROM completion_notices WHERE id=?1", [id])?;
             tx.execute("DELETE FROM downloads WHERE id=?1", [id])?;
         }
         tx.commit()?;
@@ -114,6 +112,9 @@ impl Store {
             .unwrap_or_default();
         edit(&mut settings);
         settings.validate()?;
+        if !settings.show_completion_dialogs {
+            tx.execute("DELETE FROM completion_notices", [])?;
+        }
         tx.execute("INSERT INTO settings(id,payload) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload", [serde_json::to_string(&settings)?])?;
         tx.commit()?;
         Ok(())
@@ -133,26 +134,103 @@ impl Store {
     }
 
     pub fn save_settings(&self, settings: &Settings) -> Result<()> {
-        settings.validate()?;
-        self.connection.lock().map_err(|_| anyhow::anyhow!("Storage lock failed"))?
-            .execute("INSERT INTO settings(id,payload) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
-                [serde_json::to_string(settings)?])?;
+        self.update_settings(|current| *current = settings.clone())
+    }
+
+    pub(crate) fn save_result(&self, job: &Download) -> Result<()> {
+        let mut conn = self
+            .connection
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Storage lock failed"))?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "UPDATE downloads SET payload=?1 WHERE id=?2",
+            params![serde_json::to_string(job)?, job.id],
+        )?;
+        let settings = read_settings(&tx)?;
+        if job.status == Status::Completed && settings.show_completion_dialogs {
+            tx.execute(
+                "INSERT OR IGNORE INTO completion_notices(id) VALUES(?1)",
+                [&job.id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn pending_completions(&self) -> Result<Vec<String>> {
+        let conn = self
+            .connection
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Storage lock failed"))?;
+        let mut query = conn.prepare(
+            "SELECT n.id FROM completion_notices n JOIN downloads d ON d.id=n.id ORDER BY n.rowid",
+        )?;
+        let values = query
+            .query_map([], |row| row.get(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(values)
+    }
+
+    pub fn acknowledge_completion(&self, id: &str, disable: bool) -> Result<()> {
+        let mut conn = self
+            .connection
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Storage lock failed"))?;
+        let tx = conn.transaction()?;
+        if disable {
+            let mut settings = read_settings(&tx)?;
+            settings.show_completion_dialogs = false;
+            tx.execute(
+                "UPDATE settings SET payload=?1 WHERE id=1",
+                [serde_json::to_string(&settings)?],
+            )?;
+            // Settings might not have been saved in a fresh installation yet.
+            tx.execute(
+                "INSERT OR IGNORE INTO settings(id,payload) VALUES(1,?1)",
+                [serde_json::to_string(&settings)?],
+            )?;
+            tx.execute("DELETE FROM completion_notices", [])?;
+        } else {
+            tx.execute("DELETE FROM completion_notices WHERE id=?1", [id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn clear_completion_notices(&self) -> Result<()> {
+        self.connection
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Storage lock failed"))?
+            .execute("DELETE FROM completion_notices", [])?;
         Ok(())
     }
 
     /// Durable intake shared by the CLI and the native messaging host.
     pub fn enqueue(&self, request: AddRequest) -> Result<Download> {
-        let settings = self.settings()?;
         let conn = self
             .connection
             .lock()
             .map_err(|_| anyhow::anyhow!("Storage lock failed"))?;
         let tx =
             rusqlite::Transaction::new_unchecked(&conn, rusqlite::TransactionBehavior::Immediate)?;
+        let settings = read_settings(&tx)?;
         let job = enqueue_in(&tx, request, &settings)?;
         tx.commit()?;
         Ok(job)
     }
+}
+
+pub(crate) fn read_settings(conn: &Connection) -> Result<Settings> {
+    let json: Option<String> = conn
+        .query_row("SELECT payload FROM settings WHERE id=1", [], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    Ok(json
+        .map(|s| serde_json::from_str(&s))
+        .transpose()?
+        .unwrap_or_default())
 }
 
 pub(crate) fn enqueue_in(
@@ -161,6 +239,21 @@ pub(crate) fn enqueue_in(
     settings: &Settings,
 ) -> Result<Download> {
     let mut job = make_download(request, settings)?;
+    let mut catalog = read_settings(conn)?;
+    if let Some(existing) = catalog
+        .saved_queues
+        .iter()
+        .find(|q| q.to_lowercase() == job.queue.to_lowercase())
+    {
+        job.queue = existing.clone();
+    } else {
+        if catalog.saved_queues.len() >= 1000 {
+            bail!("The queue limit has been reached");
+        }
+        catalog.saved_queues.push(job.queue.clone());
+        catalog.validate()?;
+        conn.execute("INSERT INTO settings(id,payload) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload", [serde_json::to_string(&catalog)?])?;
+    }
     let mut stmt = conn.prepare("SELECT payload FROM downloads")?;
     let existing: Vec<Download> = stmt
         .query_map([], |r| r.get::<_, String>(0))?

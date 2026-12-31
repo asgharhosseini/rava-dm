@@ -5,7 +5,7 @@
 
 Rava is an independent, MIT-licensed desktop download manager built with Rust, Tokio, SQLite and Tauri 2. The interface supports English, Persian, RTL, and light/dark themes. This is an early development release, with implemented features and gaps documented explicitly.
 
-**Chrome extension:** [download Rava Connect 0.4.4](https://github.com/asgharhosseini/rava-dm/releases/download/v0.6.0/Rava-Connect-Chrome-0.4.4.zip), then follow the [setup guide](docs/browser-extension.md) or [راهنمای فارسی](docs/chrome-extension.fa.md).
+**Chrome extension:** [download Rava Connect 0.4.4](https://github.com/asgharhosseini/rava-dm/releases/download/v0.7.0/Rava-Connect-Chrome-0.4.4.zip), then follow the [setup guide](docs/browser-extension.md) or [راهنمای فارسی](docs/chrome-extension.fa.md).
 
 ![Rava running on Windows with two completed, verified local test downloads](docs/qa/native-windows.png)
 
@@ -19,6 +19,7 @@ Rava is an independent, MIT-licensed desktop download manager built with Rust, T
 - Native desktop tray/menu, CLI and browser native-messaging intake.
 - Optional browser capture with exclusions, direct-video download buttons, themed scrollbars and [signed application updates](docs/updates.md).
 - [Review before downloading](docs/download-review.md): filename/size, exact remembered folder, queue creation, start/paused-queue/schedule modes, per-file limits and checksum. Browser cancellation/timeout resumes Chrome.
+- [Completion/progress dialogs and queue management](docs/download-dialogs-queues.md): explicit file actions, persistent notification preference, per-job controls, named queue editing/reassignment and bulk moves. Expanded settings include remembered/default queues and confirmed reset.
 
 ## Development
 

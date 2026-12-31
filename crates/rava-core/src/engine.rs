@@ -1,8 +1,8 @@
-use crate::{transfer, AddRequest, Download, Settings, Status, Store};
+use crate::{transfer, AddRequest, Download, QueueEdit, Settings, Status, Store};
 use anyhow::{bail, Context, Result};
 use fs2::FileExt;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs::File,
     path::Path,
     sync::{
@@ -25,6 +25,8 @@ pub struct Manager {
     inner: Mutex<Inner>,
     stop: CancellationToken,
     suspended: AtomicBool,
+    changing: AtomicBool,
+    changes: Mutex<()>,
     _lease: File,
 }
 
@@ -58,6 +60,11 @@ impl Manager {
         lease
             .try_lock_exclusive()
             .context("Rava's download engine is already running")?;
+        store.clear_completion_notices()?;
+        let names = store.queue_names()?;
+        if names.len() <= 1000 {
+            store.update_settings(|s| s.saved_queues = names)?;
+        }
         let mut jobs = store.list()?;
         for job in &mut jobs {
             if matches!(job.status, Status::Downloading | Status::Pausing) {
@@ -80,6 +87,8 @@ impl Manager {
             }),
             stop: CancellationToken::new(),
             suspended: AtomicBool::new(false),
+            changing: AtomicBool::new(false),
+            changes: Mutex::new(()),
             _lease: lease,
         }))
     }
@@ -104,7 +113,7 @@ impl Manager {
     async fn tick(self: &Arc<Self>) -> Result<()> {
         let mut state = self.inner.lock().await;
         let settings = self.store.settings()?;
-        if self.suspended.load(Ordering::SeqCst) {
+        if self.suspended.load(Ordering::SeqCst) || self.changing.load(Ordering::SeqCst) {
             return Ok(());
         }
         for job in self.store.list()? {
@@ -174,7 +183,7 @@ impl Manager {
                             job.error = Some(format!("{error:#}"));
                         }
                     }
-                    if let Err(error) = engine.store.save(job) {
+                    if let Err(error) = engine.store.save_result(job) {
                         eprintln!("Cannot save download: {error}");
                     }
                 }
@@ -206,6 +215,9 @@ impl Manager {
     }
 
     pub async fn pause(&self, id: &str) -> Result<()> {
+        if self.changing.load(Ordering::SeqCst) {
+            bail!("Download changes are being saved. Try again shortly.");
+        }
         let mut state = self.inner.lock().await;
         let active = state.active.get(id).cloned();
         let job = state
@@ -230,6 +242,9 @@ impl Manager {
     }
 
     pub async fn resume(&self, id: &str) -> Result<()> {
+        if self.changing.load(Ordering::SeqCst) {
+            bail!("Download changes are being saved. Try again shortly.");
+        }
         let mut state = self.inner.lock().await;
         if state.active.contains_key(id) {
             bail!("Wait for the current transfer to stop");
@@ -403,11 +418,232 @@ impl Manager {
             let mut next = settings.clone();
             next.downloads_paused = current.downloads_paused;
             next.paused_queues = current.paused_queues.clone();
+            next.saved_queues = current.saved_queues.clone();
+            next.last_queue = current.last_queue.clone();
+            if !next.saved_queues.contains(&next.default_queue) {
+                next.default_queue = current.default_queue.clone();
+            }
             if current.download_dir != next.download_dir {
                 next.last_download_dir = None;
             }
             *current = next;
         })
+    }
+
+    pub fn completion_notices(&self) -> Result<Vec<String>> {
+        self.store.pending_completions()
+    }
+    pub fn reset_settings(&self) -> Result<Settings> {
+        self.store.update_settings(|current| {
+            *current = Settings {
+                saved_queues: current.saved_queues.clone(),
+                paused_queues: current.paused_queues.clone(),
+                downloads_paused: current.downloads_paused,
+                ..Settings::default()
+            };
+        })?;
+        self.store.settings()
+    }
+    pub fn acknowledge_completion(&self, id: &str, disable: bool) -> Result<()> {
+        self.store.acknowledge_completion(id, disable)
+    }
+    pub fn queue_names(&self) -> Result<Vec<String>> {
+        self.store.queue_names()
+    }
+
+    async fn checkpoint(&self, ids: &HashSet<String>) -> Result<HashSet<String>> {
+        let mut state = self.inner.lock().await;
+        if ids
+            .iter()
+            .any(|id| !state.jobs.iter().any(|job| job.id == *id))
+        {
+            bail!("A selected download is no longer available");
+        }
+        let running: HashSet<_> = state
+            .jobs
+            .iter()
+            .filter(|job| ids.contains(&job.id) && job.status == Status::Downloading)
+            .map(|j| j.id.clone())
+            .collect();
+        let changed: Vec<_> = state
+            .jobs
+            .iter()
+            .filter(|job| ids.contains(&job.id) && state.active.contains_key(&job.id))
+            .map(|job| {
+                let mut next = job.clone();
+                next.status = Status::Pausing;
+                next.speed = 0;
+                next
+            })
+            .collect();
+        self.store.save_many(&changed)?;
+        for job in changed {
+            if let Some(token) = state.active.get(&job.id) {
+                token.cancel();
+            }
+            if let Some(current) = state.jobs.iter_mut().find(|j| j.id == job.id) {
+                *current = job;
+            }
+        }
+        drop(state);
+        for _ in 0..400 {
+            if !self
+                .inner
+                .lock()
+                .await
+                .active
+                .keys()
+                .any(|id| ids.contains(id))
+            {
+                return Ok(running);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        bail!("Downloads are still saving their checkpoints. Try again shortly.")
+    }
+
+    fn resume_edited(&self, jobs: &mut [Download], running: &HashSet<String>) -> Result<()> {
+        let settings = self.store.settings()?;
+        for job in jobs {
+            if running.contains(&job.id)
+                && job.status == Status::Paused
+                && !settings.downloads_paused
+                && !settings.paused_queues.contains(&job.queue)
+                && !self.suspended.load(Ordering::SeqCst)
+            {
+                job.status = Status::Queued;
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn edit_queue(self: &Arc<Self>, edit: QueueEdit) -> Result<()> {
+        let manager = self.clone();
+        tokio::spawn(async move {
+            let _serial = manager.changes.lock().await;
+            manager.store.validate_queue_edit(&edit)?;
+            manager.changing.store(true, Ordering::SeqCst);
+            let _gate = ChangeGate(&manager.changing);
+            let running = if let QueueEdit::Delete { name, .. } = &edit {
+                let ids = manager
+                    .inner
+                    .lock()
+                    .await
+                    .jobs
+                    .iter()
+                    .filter(|j| j.queue == *name)
+                    .map(|j| j.id.clone())
+                    .collect();
+                manager.checkpoint(&ids).await?
+            } else {
+                HashSet::new()
+            };
+            let mut state = manager.inner.lock().await;
+            let mut jobs = manager.store.edit_queue(&edit)?;
+            manager.resume_edited(&mut jobs, &running)?;
+            manager.store.save_many(&jobs)?;
+            state.jobs = jobs;
+            Ok::<_, anyhow::Error>(())
+        })
+        .await
+        .context("Queue update stopped unexpectedly")?
+    }
+
+    pub async fn move_downloads(self: &Arc<Self>, ids: Vec<String>, target: String) -> Result<()> {
+        let manager = self.clone();
+        tokio::spawn(async move {
+            let _serial = manager.changes.lock().await;
+            if ids.is_empty() || ids.len() > 1000 {
+                bail!("Select 1–1000 downloads");
+            }
+            if !manager.store.queue_names()?.contains(&target) {
+                bail!("Choose an existing destination queue");
+            }
+            let ids: HashSet<_> = ids.into_iter().collect();
+            {
+                let state = manager.inner.lock().await;
+                if ids
+                    .iter()
+                    .any(|id| !state.jobs.iter().any(|job| job.id == *id))
+                {
+                    bail!("A selected download is no longer available");
+                }
+                if state
+                    .jobs
+                    .iter()
+                    .filter(|job| ids.contains(&job.id))
+                    .all(|job| job.queue == target)
+                {
+                    return Ok(());
+                }
+            }
+            manager.changing.store(true, Ordering::SeqCst);
+            let _gate = ChangeGate(&manager.changing);
+            let running = manager.checkpoint(&ids).await?;
+            let mut state = manager.inner.lock().await;
+            let mut jobs: Vec<_> = state
+                .jobs
+                .iter()
+                .filter(|job| ids.contains(&job.id))
+                .cloned()
+                .collect();
+            for job in &mut jobs {
+                job.queue = target.clone();
+            }
+            manager.resume_edited(&mut jobs, &running)?;
+            manager.store.save_many(&jobs)?;
+            for job in jobs {
+                if let Some(current) = state.jobs.iter_mut().find(|j| j.id == job.id) {
+                    *current = job;
+                }
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await
+        .context("Download move stopped unexpectedly")?
+    }
+
+    pub async fn set_download_limits(
+        self: &Arc<Self>,
+        id: String,
+        connections: Option<usize>,
+        speed: Option<u64>,
+    ) -> Result<()> {
+        if connections.is_some_and(|n| !(1..=16).contains(&n))
+            || speed.is_some_and(|n| n > 1_000_000_000)
+        {
+            bail!("Invalid download limits");
+        }
+        let manager = self.clone();
+        tokio::spawn(async move {
+            let _serial = manager.changes.lock().await;
+            let job = manager.get(&id).await?;
+            if job.status == Status::Completed {
+                bail!("This download is already complete");
+            }
+            if job.media.is_some() {
+                bail!("Streaming connections and rate limits cannot be changed");
+            }
+            manager.changing.store(true, Ordering::SeqCst);
+            let _gate = ChangeGate(&manager.changing);
+            let ids = HashSet::from([id.clone()]);
+            let running = manager.checkpoint(&ids).await?;
+            let mut state = manager.inner.lock().await;
+            let job = state
+                .jobs
+                .iter_mut()
+                .find(|j| j.id == id)
+                .context("Download not found")?;
+            let mut changed = vec![job.clone()];
+            changed[0].connection_limit = connections;
+            changed[0].speed_limit_kib = speed;
+            manager.resume_edited(&mut changed, &running)?;
+            manager.store.save_many(&changed)?;
+            *job = changed.remove(0);
+            Ok::<_, anyhow::Error>(())
+        })
+        .await
+        .context("Download settings update stopped unexpectedly")?
     }
 
     pub(crate) async fn update(&self, id: &str, edit: impl FnOnce(&mut Download)) -> Result<()> {
@@ -492,5 +728,12 @@ impl Manager {
             }
             tokio::time::sleep(std::time::Duration::from_millis(25)).await;
         }
+    }
+}
+
+struct ChangeGate<'a>(&'a AtomicBool);
+impl Drop for ChangeGate<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
     }
 }

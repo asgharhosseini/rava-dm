@@ -38,6 +38,7 @@ export interface Download {
   user_agent: string | null;
   connection_limit?: number | null;
   speed_limit_kib?: number | null;
+  media?: { kind: "split" | "hls" | "dash"; audio_url?: string | null } | null;
 }
 export interface Settings {
   download_dir: string;
@@ -53,6 +54,9 @@ export interface Settings {
   saved_queues?: string[];
   downloads_paused?: boolean;
   paused_queues?: string[];
+  show_completion_dialogs?: boolean;
+  default_queue?: string;
+  remember_last_queue?: boolean;
 }
 export interface AddRequest {
   media?: { kind: "split" | "hls" | "dash"; audio_url?: string };
@@ -98,7 +102,13 @@ export interface Snapshot {
   settings: Settings;
   version: string;
   pending?: Intake[];
+  completions?: string[];
+  queues?: string[];
 }
+export type QueueEdit =
+  | { kind: "create"; name: string }
+  | { kind: "rename"; name: string; new_name: string }
+  | { kind: "delete"; name: string; target?: string };
 export const links = {
   github: "https://github.com/asgharhosseini",
   donate: "https://donofa.ir/asgharhosseiniv",

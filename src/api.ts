@@ -6,6 +6,7 @@ import type {
   DestinationCheck,
   Settings,
   Snapshot,
+  QueueEdit,
 } from "./types";
 import { links } from "./types";
 
@@ -49,6 +50,19 @@ export const api = {
     invoke<void>("replace_url", { id, url }),
   saveSettings: (settings: Settings) =>
     invoke<void>("save_settings", { settings }),
+  resetSettings: () => invoke<Settings>("reset_settings"),
+  acknowledgeCompletion: (id: string, disable: boolean) =>
+    invoke<void>("acknowledge_completion", { id, disable }),
+  editQueue: (edit: QueueEdit) => invoke<void>("edit_queue", { edit }),
+  moveDownloads: (ids: string[], target: string) =>
+    invoke<void>("move_downloads", { ids, target }),
+  setDownloadLimits: (
+    id: string,
+    connections: number | null,
+    speed: number | null,
+  ) => invoke<void>("set_download_limits", { id, connections, speed }),
+  openFile: (id: string) => invoke<void>("open_file", { id }),
+  openWith: (id: string) => invoke<boolean>("open_with", { id }),
   openFolder: (id: string) => invoke<void>("open_folder", { id }),
   registerBrowser: (browser: string, extensionId: string) =>
     invoke<string>("register_browser_host", { browser, extensionId }),

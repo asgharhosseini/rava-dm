@@ -13,10 +13,17 @@ const binaryDirectory = path.resolve(
   process.env.RAVA_BIN_DIR || "target/release",
 );
 await mkdir(".local", { recursive: true });
-await mkdir("docs/qa", { recursive: true });
+const qa = process.env.RAVA_QA_OUTPUT_DIR || "docs/qa";
+await mkdir(qa, { recursive: true });
 const root = await mkdtemp(path.resolve(".local/native-desktop-"));
+// This test concerns downloads. Keep the unrelated, opt-in setup prompt out of
+// its isolated profile before the first renderer observes the saved choice.
+await writeFile(
+  path.join(root, "chrome-setup.json"),
+  JSON.stringify({ decision: "never", next_prompt: 0, prepared: false }),
+);
 const output = path.join(root, "downloads");
-const data = Buffer.alloc(3 * 1024 * 1024 + 17);
+const data = Buffer.alloc(8 * 1024 * 1024 + 17);
 for (let i = 0; i < data.length; i++) data[i] = i % 251;
 const expected = createHash("sha256").update(data).digest("hex");
 let getRequests = 0;
@@ -46,7 +53,7 @@ const server = createServer((request, response) => {
     const next = Math.min(end + 1, offset + 16384);
     response.write(data.subarray(offset, next));
     offset = next;
-  }, 8);
+  }, 15);
   response.on("close", () => clearInterval(timer));
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -135,13 +142,58 @@ try {
     "No file body can be requested before confirmation",
   );
   await page.screenshot({
-    path: "docs/qa/native-download-review.png",
+    path: `${qa}/native-download-review.png`,
     animations: "disabled",
   });
   await page
     .getByRole("button", { name: "Confirm download", exact: true })
     .click();
   let snapshot;
+  // Real IPC mutations and disk checkpoints, with no mocked desktop bridge.
+  for (let attempt = 0; attempt < 100; attempt++) {
+    snapshot = await invoke("snapshot");
+    if (snapshot.downloads[0]?.downloaded > 0) break;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  const active = snapshot.downloads[0];
+  assert.equal(active.status, "downloading");
+  assert.ok(active.downloaded > 0);
+  await invoke("edit_queue", { edit: { kind: "create", name: "Work" } });
+  await invoke("edit_queue", { edit: { kind: "create", name: "Held" } });
+  await invoke("control_queue", { queue: "Held", paused: true });
+  await invoke("set_download_limits", {
+    id: active.id,
+    connections: 2,
+    speed: 0,
+  });
+  for (let attempt = 0; attempt < 100; attempt++) {
+    snapshot = await invoke("snapshot");
+    if (snapshot.downloads[0].status === "downloading") break;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  assert.equal(snapshot.downloads[0].status, "downloading");
+  await invoke("move_downloads", { ids: [active.id], target: "Held" });
+  snapshot = await invoke("snapshot");
+  assert.equal(snapshot.downloads[0].status, "paused");
+  assert.equal(snapshot.downloads[0].queue, "Held");
+  assert.equal(snapshot.downloads[0].connection_limit, 2);
+  assert.ok(snapshot.downloads[0].downloaded >= active.downloaded);
+  await page.locator(".file-cell").click();
+  await page.getByRole("dialog").getByRole("progressbar").waitFor();
+  await page.screenshot({ path: `${qa}/native-transfer-dialog.png` });
+  await page.keyboard.press("Escape");
+  await invoke("edit_queue", {
+    edit: { kind: "rename", name: "Held", new_name: "Paused queue" },
+  });
+  assert.ok(
+    (await invoke("snapshot")).settings.paused_queues.includes("Paused queue"),
+  );
+  await invoke("edit_queue", {
+    edit: { kind: "delete", name: "Work", target: "Main queue" },
+  });
+  await invoke("move_downloads", { ids: [active.id], target: "Main queue" });
+  assert.equal((await invoke("snapshot")).downloads[0].status, "paused");
+  await invoke("control_download", { id: active.id, action: "resume" });
   async function waitComplete(count) {
     for (let attempt = 0; attempt < 150; attempt++) {
       snapshot = await invoke("snapshot");
@@ -157,6 +209,16 @@ try {
     throw new Error("Native transfer timed out");
   }
   await waitComplete(1);
+  await page
+    .getByRole("dialog", { name: "Download complete", exact: true })
+    .waitFor();
+  await page.screenshot({ path: `${qa}/native-completion-dialog.png` });
+  await page
+    .getByRole("dialog")
+    .locator(".modal-footer")
+    .getByRole("button", { name: "Close", exact: true })
+    .click();
+  assert.deepEqual((await invoke("snapshot")).completions, []);
   const origin = "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/";
   await writeFile(
     path.join(root, "native-host.json"),
@@ -193,12 +255,28 @@ try {
     .getByRole("button", { name: "Confirm download", exact: true })
     .click();
   await waitComplete(2);
+  await page
+    .getByRole("dialog", { name: "Download complete", exact: true })
+    .waitFor();
+  await page
+    .getByRole("dialog")
+    .getByLabel("Do not show this dialog again")
+    .check();
+  await page
+    .getByRole("dialog")
+    .locator(".modal-footer")
+    .getByRole("button", { name: "Close", exact: true })
+    .click();
+  assert.equal(
+    (await invoke("snapshot")).settings.show_completion_dialogs,
+    false,
+  );
   for (const job of snapshot.downloads) {
     assert.equal(job.sha256, expected);
     assert.deepEqual(await readFile(path.join(output, job.filename)), data);
   }
   await page.waitForTimeout(1000);
-  await page.screenshot({ path: "docs/qa/native-windows.png", fullPage: true });
+  await page.screenshot({ path: `${qa}/native-windows.png`, fullPage: true });
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByLabel("Language", { exact: true }).selectOption("fa");
   await page.getByLabel("Theme", { exact: true }).selectOption("dark");
@@ -210,11 +288,11 @@ try {
   );
   await page.getByRole("button", { name: "Rava", exact: true }).click();
   await page.screenshot({
-    path: "docs/qa/native-windows-persian.png",
+    path: `${qa}/native-windows-persian.png`,
     fullPage: true,
   });
   await writeFile(
-    "docs/qa/native-windows-result.json",
+    `${qa}/native-windows-result.json`,
     JSON.stringify(
       {
         platform: "Windows x64",
@@ -228,6 +306,8 @@ try {
           "UI intake downloads byte-exact HTTP range fixture",
           "external native host ACK and live desktop intake",
           "SHA-256 matches both completed fixtures",
+          "real IPC queue CRUD, active checkpoint/move to held queue and per-job limits",
+          "completion notice acknowledgement and persisted do-not-show preference",
           "Persian RTL and dark theme persist through native settings",
         ],
         passed: true,

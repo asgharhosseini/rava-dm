@@ -24,6 +24,7 @@ import { api, isDesktop } from "./api";
 import { translator, type TranslationKey } from "./i18n";
 import type { Download, Settings } from "./types";
 import { bytes, hostname, parseUrls, remaining } from "./utils";
+import { TransferPanel } from "./DownloadDialogs";
 
 export type T = ReturnType<typeof translator>;
 
@@ -43,6 +44,8 @@ export function Modal({
   t: T;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const root = ref.current!;
@@ -60,7 +63,7 @@ export function Modal({
     function key(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        closeRef.current();
       }
       if (event.key === "Tab") {
         const elements = focusable();
@@ -80,7 +83,7 @@ export function Modal({
       root.removeEventListener("keydown", key);
       previous?.focus();
     };
-  }, [onClose]);
+  }, []);
   return (
     <div
       className="modal-backdrop"
@@ -246,15 +249,27 @@ export function SettingsView({
   settings,
   t,
   onSave,
+  onReset,
+  queues,
+  onManageQueues,
 }: {
   settings: Settings;
   t: T;
   onSave: (settings: Settings) => Promise<void>;
+  onReset: () => Promise<Settings>;
+  queues: string[];
+  onManageQueues: () => void;
 }) {
   const [form, setForm] = useState(settings);
+  const dirty = useRef(false);
+  useEffect(() => {
+    if (!dirty.current) setForm(settings);
+  }, [settings]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
   function field<K extends keyof Settings>(key: K, value: Settings[K]) {
+    dirty.current = true;
     setForm((previous) => ({ ...previous, [key]: value }));
   }
   return (
@@ -273,6 +288,7 @@ export function SettingsView({
           setError("");
           try {
             await onSave(form);
+            dirty.current = false;
           } catch (e) {
             setError(String(e));
           } finally {
@@ -314,6 +330,31 @@ export function SettingsView({
             />
             {t("categorize")}
           </label>
+          <label htmlFor="default-queue">{t("defaultQueue")}</label>
+          <select
+            id="default-queue"
+            disabled={form.remember_last_queue !== false}
+            value={
+              queues.includes(form.default_queue || "Main queue")
+                ? form.default_queue || "Main queue"
+                : settings.default_queue || "Main queue"
+            }
+            onChange={(e) => field("default_queue", e.target.value)}
+          >
+            {queues.map((q) => (
+              <option key={q} value={q}>
+                {q === "Main queue" ? t("mainQueue") : q}
+              </option>
+            ))}
+          </select>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={form.remember_last_queue !== false}
+              onChange={(e) => field("remember_last_queue", e.target.checked)}
+            />
+            {t("rememberLastQueue")}
+          </label>
         </section>
         <section className="settings-section">
           <h2>{t("transfers")}</h2>
@@ -354,6 +395,9 @@ export function SettingsView({
             onChange={(e) => field("speed_limit_kib", Number(e.target.value))}
           />
           <p className="field-hint">{t("unlimited")}</p>
+        </section>
+        <section className="settings-section">
+          <h2>{t("connectionSettings")}</h2>
           <label htmlFor="proxy">{t("proxy")}</label>
           <input
             id="proxy"
@@ -363,6 +407,20 @@ export function SettingsView({
             onChange={(e) => field("proxy", e.target.value || null)}
           />
           <p className="field-hint">{t("proxyHint")}</p>
+        </section>
+        <section className="settings-section">
+          <h2>{t("notifications")}</h2>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={form.show_completion_dialogs !== false}
+              onChange={(e) =>
+                field("show_completion_dialogs", e.target.checked)
+              }
+            />
+            {t("showCompletion")}
+          </label>
+          <p className="field-hint">{t("completionPreferenceHint")}</p>
         </section>
         <section className="settings-section">
           <h2>{t("appearance")}</h2>
@@ -396,6 +454,16 @@ export function SettingsView({
             </div>
           </div>
         </section>
+        <section className="settings-section">
+          <h2>{t("queues")}</h2>
+          <button
+            className="button secondary"
+            type="button"
+            onClick={onManageQueues}
+          >
+            {t("manageQueues")}
+          </button>
+        </section>
         {error && (
           <p role="alert" className="form-error">
             {error}
@@ -412,7 +480,64 @@ export function SettingsView({
             {t("save")}
           </button>
         </div>
+        <button
+          className="button secondary reset-preferences"
+          type="button"
+          disabled={busy || !isDesktop()}
+          onClick={() => setResetOpen(true)}
+        >
+          {t("resetPreferences")}
+        </button>
       </form>
+      {resetOpen && (
+        <Modal
+          title={t("resetPreferences")}
+          t={t}
+          role="alertdialog"
+          onClose={() => {
+            if (!busy) setResetOpen(false);
+          }}
+        >
+          <div className="confirmation-body">
+            <p>{t("resetPreferencesHint")}</p>
+            {error && (
+              <p className="form-error" role="alert">
+                {error}
+              </p>
+            )}
+            <footer className="modal-footer">
+              <button
+                className="button secondary"
+                disabled={busy}
+                data-dialog-initial-focus
+                onClick={() => setResetOpen(false)}
+              >
+                {t("cancel")}
+              </button>
+              <button
+                className="button danger"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  setError("");
+                  try {
+                    const defaults = await onReset();
+                    dirty.current = false;
+                    setForm(defaults);
+                    setResetOpen(false);
+                  } catch (e) {
+                    setError(String(e));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                {t("resetPreferences")}
+              </button>
+            </footer>
+          </div>
+        </Modal>
+      )}
     </section>
   );
 }
@@ -588,18 +713,28 @@ export function DetailDialog({
   onClose,
   run,
   refresh,
+  settings,
+  queues,
+  online,
 }: {
   job: Download;
   t: T;
   onClose: () => void;
   run: (task: () => Promise<unknown>) => void;
   refresh: () => void;
+  settings: Settings;
+  queues: string[];
+  online: boolean;
 }) {
   const [newUrl, setNewUrl] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   return (
-    <Modal title={t("details")} onClose={onClose} t={t}>
+    <Modal
+      title={t(job.status === "completed" ? "details" : "transferProgress")}
+      onClose={onClose}
+      t={t}
+    >
       <div className="detail-body">
         <div className="detail-title">
           <span className="file-icon large">
@@ -610,6 +745,14 @@ export function DetailDialog({
             <span>{hostname(job.url)}</span>
           </div>
         </div>
+        <TransferPanel
+          job={job}
+          settings={settings}
+          queues={queues}
+          t={t}
+          refresh={refresh}
+          online={online}
+        />
         <dl className="detail-list">
           <div>
             <dt>{t("source")}</dt>
@@ -745,6 +888,22 @@ export function DetailDialog({
           </p>
         )}
         <footer className="modal-footer">
+          {job.status === "completed" && (
+            <>
+              <button
+                className="button secondary"
+                onClick={() => run(() => api.openWith(job.id))}
+              >
+                {t("openWith")}
+              </button>
+              <button
+                className="button primary"
+                onClick={() => run(() => api.openFile(job.id))}
+              >
+                {t("openFile")}
+              </button>
+            </>
+          )}
           <button className="button secondary" onClick={onClose}>
             {t("close")}
           </button>

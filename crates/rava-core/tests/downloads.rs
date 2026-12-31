@@ -604,3 +604,356 @@ async fn completed_cleanup_preserves_files_unconfirmed_jobs_and_retry_respects_h
     );
     manager.shutdown().await;
 }
+
+#[tokio::test]
+async fn completion_notices_are_session_scoped_ordered_and_preference_is_durable() {
+    let server = server().await;
+    let temp = TempDir::new().unwrap();
+    let root = temp.path().join("data");
+    let manager = Manager::open(&root).unwrap();
+    let request = |path: &str| AddRequest {
+        url: format!("{}{path}", server.base),
+        directory: Some(temp.path().join("files")),
+        ..Default::default()
+    };
+    manager.start();
+    let first = manager.add(request("/first")).await.unwrap();
+    assert_eq!(
+        terminal(&manager, &first.id).await.status,
+        Status::Completed
+    );
+    let second = manager.add(request("/second")).await.unwrap();
+    assert_eq!(
+        terminal(&manager, &second.id).await.status,
+        Status::Completed
+    );
+    assert_eq!(
+        manager.completion_notices().unwrap(),
+        vec![first.id.clone(), second.id.clone()]
+    );
+    // Opening the shared store from a native-host process must not clear notices.
+    assert_eq!(
+        Store::open(&root)
+            .unwrap()
+            .pending_completions()
+            .unwrap()
+            .len(),
+        2
+    );
+    manager.acknowledge_completion(&first.id, false).unwrap();
+    assert_eq!(
+        manager.completion_notices().unwrap(),
+        vec![second.id.clone()]
+    );
+    manager.acknowledge_completion(&second.id, true).unwrap();
+    assert!(!manager.settings().unwrap().show_completion_dialogs);
+    let third = manager.add(request("/third")).await.unwrap();
+    assert_eq!(
+        terminal(&manager, &third.id).await.status,
+        Status::Completed
+    );
+    assert!(manager.completion_notices().unwrap().is_empty());
+    let mut settings = manager.settings().unwrap();
+    settings.show_completion_dialogs = true;
+    manager.save_settings(&settings).unwrap();
+    assert!(manager.completion_notices().unwrap().is_empty());
+    let fourth = manager.add(request("/fourth")).await.unwrap();
+    assert_eq!(
+        terminal(&manager, &fourth.id).await.status,
+        Status::Completed
+    );
+    assert_eq!(
+        manager.completion_notices().unwrap(),
+        vec![fourth.id.clone()]
+    );
+    manager.shutdown().await;
+    drop(manager);
+    let manager = Manager::open(&root).unwrap();
+    assert!(manager.completion_notices().unwrap().is_empty());
+    assert_eq!(manager.list().await.len(), 4);
+    assert_eq!(
+        std::fs::read(fourth.directory.join(fourth.filename)).unwrap(),
+        payload(1)
+    );
+}
+
+#[tokio::test]
+async fn queue_edits_reassign_jobs_pending_reviews_holds_and_stale_preferences() {
+    use rava_core::QueueEdit;
+    let server = server().await;
+    let temp = TempDir::new().unwrap();
+    let manager = Manager::open(&temp.path().join("data")).unwrap();
+    for name in ["Work", "Other"] {
+        manager
+            .edit_queue(QueueEdit::Create { name: name.into() })
+            .await
+            .unwrap();
+    }
+    assert!(manager
+        .edit_queue(QueueEdit::Create {
+            name: " work ".into()
+        })
+        .await
+        .is_err());
+    assert!(manager
+        .edit_queue(QueueEdit::Create {
+            name: "bad\nname".into()
+        })
+        .await
+        .is_err());
+    assert!(manager
+        .edit_queue(QueueEdit::Delete {
+            name: "Main queue".into(),
+            target: Some("Other".into())
+        })
+        .await
+        .is_err());
+    let request = |path: &str| AddRequest {
+        url: format!("{}{path}", server.base),
+        directory: Some(temp.path().join("files")),
+        queue: Some("Work".into()),
+        paused: Some(true),
+        ..Default::default()
+    };
+    let job = manager.add(request("/paused")).await.unwrap();
+    let intake = manager.prepare(request("/pending")).unwrap();
+    manager.control_queue(Some("Work"), true).await.unwrap();
+    let mut stale = manager.settings().unwrap();
+    stale.default_queue = "Work".into();
+    manager.save_settings(&stale).unwrap();
+    manager
+        .edit_queue(QueueEdit::Rename {
+            name: "Work".into(),
+            new_name: "Research".into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(manager.get(&job.id).await.unwrap().queue, "Research");
+    assert!(manager
+        .settings()
+        .unwrap()
+        .paused_queues
+        .contains(&"Research".into()));
+    manager.save_settings(&stale).unwrap();
+    assert_eq!(manager.settings().unwrap().default_queue, "Research");
+    assert!(!manager.queue_names().unwrap().contains(&"Work".into()));
+    assert!(manager
+        .edit_queue(QueueEdit::Delete {
+            name: "Research".into(),
+            target: None
+        })
+        .await
+        .is_err());
+    manager
+        .edit_queue(QueueEdit::Delete {
+            name: "Research".into(),
+            target: Some("Other".into()),
+        })
+        .await
+        .unwrap();
+    let moved = manager.get(&job.id).await.unwrap();
+    assert_eq!(moved.queue, "Other");
+    assert_eq!(moved.status, Status::Paused);
+    assert_eq!(manager.settings().unwrap().default_queue, "Other");
+    let pending = manager.pending().unwrap();
+    assert_eq!(pending[0].request.queue.as_deref(), Some("Other"));
+    // A review submitted from before both edits must not resurrect the old name.
+    manager
+        .confirm(&intake.id, intake.request, false, None)
+        .unwrap();
+    let stored = Store::open(&temp.path().join("data"))
+        .unwrap()
+        .list()
+        .unwrap();
+    assert!(stored.iter().all(|j| j.queue == "Other"));
+    assert!(!manager.queue_names().unwrap().contains(&"Work".into()));
+}
+
+#[tokio::test]
+async fn moving_and_changing_limits_checkpoint_running_jobs_and_keep_manual_pauses() {
+    use rava_core::QueueEdit;
+    let server = server().await;
+    let temp = TempDir::new().unwrap();
+    let manager = Manager::open(&temp.path().join("data")).unwrap();
+    for name in ["Work", "Held"] {
+        manager
+            .edit_queue(QueueEdit::Create { name: name.into() })
+            .await
+            .unwrap();
+    }
+    let request = |path: &str, paused: bool| AddRequest {
+        url: format!("{}{path}", server.base),
+        directory: Some(temp.path().join("files")),
+        queue: Some("Work".into()),
+        paused: Some(paused),
+        ..Default::default()
+    };
+    let active = manager.add(request("/slow", false)).await.unwrap();
+    let paused = manager.add(request("/manual", true)).await.unwrap();
+    manager.start();
+    wait_for(&manager, &active.id, |j| j.downloaded > 0).await;
+    manager.control_queue(Some("Held"), true).await.unwrap();
+    manager
+        .move_downloads(vec![active.id.clone(), paused.id.clone()], "Held".into())
+        .await
+        .unwrap();
+    let moved = manager.get(&active.id).await.unwrap();
+    assert_eq!(moved.status, Status::Paused);
+    assert!(moved.downloaded > 0);
+    assert_eq!(moved.queue, "Held");
+    assert_eq!(
+        manager.get(&paused.id).await.unwrap().status,
+        Status::Paused
+    );
+    manager
+        .move_downloads(vec![active.id.clone(), paused.id.clone()], "Work".into())
+        .await
+        .unwrap();
+    assert_eq!(
+        manager.get(&active.id).await.unwrap().status,
+        Status::Paused
+    );
+    manager.resume(&active.id).await.unwrap();
+    wait_for(&manager, &active.id, |j| j.status == Status::Downloading).await;
+    manager
+        .set_download_limits(active.id.clone(), Some(2), Some(0))
+        .await
+        .unwrap();
+    let finished = terminal(&manager, &active.id).await;
+    assert_eq!(finished.status, Status::Completed, "{:?}", finished.error);
+    assert_eq!(finished.connection_limit, Some(2));
+    assert_eq!(
+        std::fs::read(finished.directory.join(finished.filename)).unwrap(),
+        payload(1)
+    );
+    manager
+        .set_download_limits(paused.id.clone(), Some(1), Some(1024))
+        .await
+        .unwrap();
+    assert_eq!(
+        manager.get(&paused.id).await.unwrap().status,
+        Status::Paused
+    );
+    assert!(manager
+        .move_downloads(vec!["unknown".into()], "Work".into())
+        .await
+        .is_err());
+    assert!(manager
+        .set_download_limits(paused.id.clone(), Some(99), None)
+        .await
+        .is_err());
+    manager.resume(&paused.id).await.unwrap();
+    assert_eq!(
+        terminal(&manager, &paused.id).await.status,
+        Status::Completed
+    );
+    manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn renaming_a_running_queue_does_not_restart_its_transfer() {
+    use rava_core::QueueEdit;
+    let server = server().await;
+    let (temp, manager, job) = setup(&server, "/slow", |_| {}).await;
+    manager
+        .edit_queue(QueueEdit::Create {
+            name: "Work".into(),
+        })
+        .await
+        .unwrap();
+    wait_for(&manager, &job.id, |j| j.downloaded > 0).await;
+    // Move checkpoints once, then rename must preserve the active status.
+    manager
+        .move_downloads(vec![job.id.clone()], "Work".into())
+        .await
+        .unwrap();
+    wait_for(&manager, &job.id, |j| j.status == Status::Downloading).await;
+    manager
+        .edit_queue(QueueEdit::Rename {
+            name: "Work".into(),
+            new_name: "Renamed".into(),
+        })
+        .await
+        .unwrap();
+    let current = manager.get(&job.id).await.unwrap();
+    assert_eq!(current.queue, "Renamed");
+    assert!(matches!(
+        current.status,
+        Status::Downloading | Status::Completed
+    ));
+    let finished = terminal(&manager, &job.id).await;
+    assert_eq!(finished.status, Status::Completed);
+    assert_eq!(
+        std::fs::read(temp.path().join("files").join(finished.filename)).unwrap(),
+        payload(1)
+    );
+    manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn deleting_an_active_queue_checkpoints_to_a_held_destination_and_reset_keeps_holds() {
+    use rava_core::QueueEdit;
+    let server = server().await;
+    let temp = TempDir::new().unwrap();
+    let manager = Manager::open(&temp.path().join("data")).unwrap();
+    for name in ["Work", "Held"] {
+        manager
+            .edit_queue(QueueEdit::Create { name: name.into() })
+            .await
+            .unwrap();
+    }
+    let job = manager
+        .add(AddRequest {
+            url: format!("{}/slow", server.base),
+            queue: Some("Work".into()),
+            directory: Some(temp.path().join("files")),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    manager.start();
+    wait_for(&manager, &job.id, |j| j.downloaded > 0).await;
+    manager.control_queue(Some("Held"), true).await.unwrap();
+    manager
+        .edit_queue(QueueEdit::Delete {
+            name: "Work".into(),
+            target: Some("Held".into()),
+        })
+        .await
+        .unwrap();
+    let moved = manager.get(&job.id).await.unwrap();
+    assert_eq!(moved.queue, "Held");
+    assert_eq!(moved.status, Status::Paused);
+    assert!(moved.downloaded > 0);
+    let mut preferences = manager.settings().unwrap();
+    preferences.connections = 2;
+    preferences.show_completion_dialogs = false;
+    preferences.default_queue = "Held".into();
+    manager.save_settings(&preferences).unwrap();
+    manager.control_queue(None, true).await.unwrap();
+    let reset = manager.reset_settings().unwrap();
+    assert_eq!(
+        reset.connections,
+        rava_core::Settings::default().connections
+    );
+    assert!(reset.show_completion_dialogs);
+    assert!(reset.downloads_paused);
+    assert_eq!(reset.paused_queues, vec!["Held".to_string()]);
+    assert_eq!(
+        reset.saved_queues,
+        vec!["Main queue".to_string(), "Held".to_string()]
+    );
+    assert_eq!(reset.default_queue, "Main queue");
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let held = manager.get(&job.id).await.unwrap();
+    assert_eq!(held.status, Status::Paused);
+    assert_eq!(held.downloaded, moved.downloaded);
+    manager.control_queue(None, false).await.unwrap();
+    let completed = terminal(&manager, &job.id).await;
+    assert_eq!(completed.status, Status::Completed);
+    assert_eq!(
+        std::fs::read(completed.directory.join(completed.filename)).unwrap(),
+        payload(1)
+    );
+    manager.shutdown().await;
+}

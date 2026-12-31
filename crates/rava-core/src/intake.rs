@@ -27,6 +27,8 @@ pub struct Intake {
     pub expires_at: u64,
     pub download_id: Option<String>,
     pub remember: bool,
+    #[serde(default)]
+    pub queue_redirects: Vec<String>,
 }
 
 fn read(conn: &Connection, id: &str) -> Result<Intake> {
@@ -58,7 +60,7 @@ fn activate(conn: &Connection, item: &mut Intake) -> Result<Download> {
         config.last_download_dir = Some(job.directory.clone());
     }
     config.last_queue = job.queue.clone();
-    if !config.saved_queues.contains(&job.queue) && config.saved_queues.len() < 100 {
+    if !config.saved_queues.contains(&job.queue) && config.saved_queues.len() < 1000 {
         config.saved_queues.push(job.queue.clone());
     }
     config.validate()?;
@@ -115,6 +117,7 @@ impl Store {
             expires_at: now() + if capture { 120 } else { 24 * 3600 },
             download_id: None,
             remember: false,
+            queue_redirects: Vec::new(),
         };
         save(&tx, &item)?;
         tx.commit()?;
@@ -163,7 +166,7 @@ impl Store {
     pub fn confirm_intake(
         &self,
         id: &str,
-        request: AddRequest,
+        mut request: AddRequest,
         remember: bool,
         size: Option<u64>,
     ) -> Result<Intake> {
@@ -201,6 +204,13 @@ impl Store {
         let recovery = item.state == IntakeState::Committed && item.expires_at <= now();
         if !(item.state == IntakeState::Awaiting && item.expires_at > now() || recovery) {
             bail!("This download request has expired or was already handled");
+        }
+        if let Some(name) = request.queue.as_deref() {
+            if item.queue_redirects.iter().any(|old| old == name)
+                && !settings(&tx)?.saved_queues.iter().any(|q| q == name)
+            {
+                request.queue = item.request.queue.clone();
+            }
         }
         item.request = request;
         item.remember = remember;

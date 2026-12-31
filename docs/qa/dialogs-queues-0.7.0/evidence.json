@@ -1,0 +1,70 @@
+{
+  "contract": "../../dialogs-queues-design.md; compact download dialogs, explicit file actions, real transfer controls and persistent queue management using existing Rava tokens. Synthetic browser fixtures only.",
+  "targetViewports": ["1365x900", "820x720", "390x844"],
+  "accessibility": {
+    "status": "pass",
+    "evidence": "Playwright checked labels, modal focus trapping, Escape/restored trigger focus, safe Close/Cancel initial focus and checkbox focus retained after rerender. Existing contrast checks for light/dark workspace and reduced-motion rendering passed. New dialogs manually inspected; not a full accessibility certification."
+  },
+  "responsive": {
+    "status": "pass",
+    "evidence": "Rendered completion/transfer dialogs, long filenames, settings and queue catalog in Persian RTL at 820x720 and 390x844; DOM overflow assertions passed. Desktop completion and active progress captured at 1365x900. Tall progress dialogs scroll internally."
+  },
+  "contentStates": {
+    "loading": {
+      "status": "pass",
+      "evidence": "Existing delayed-snapshot test retains stable busy feedback and recovers. Mutation controls are disabled while saving; file/action errors remain in the dialog."
+    },
+    "empty": {
+      "status": "pass",
+      "evidence": "Empty preview offers New download. Historical completed fixture does not generate notices. Empty queues can be created, renamed and removed."
+    },
+    "error": {
+      "status": "pass",
+      "evidence": "Duplicate queue and missing-file tests retain a visible alert and recovery controls. Failed file opens never acknowledge a completion. Offline test retains last available data."
+    },
+    "partial": {
+      "status": "pass",
+      "evidence": "Unknown total removes the determinate progress value. Existing partial intake keeps failed URLs. Hidden selected rows remain included in the counted move confirmation."
+    },
+    "success": {
+      "status": "pass",
+      "evidence": "Completion actions are explicitly clicked, notices appear one at a time, disabling clears pending notices and future notices return only after re-enabling. Rust tests prove byte-exact transfers, held-destination checkpoints, queue reassignment and reset preservation."
+    },
+    "permission": {
+      "status": "pass",
+      "evidence": "Browser preview requires desktop for engine operations. Open With cancellation remains in the completion dialog and does not launch or acknowledge a file; native platform/path validation is unit-tested. Native OS chooser visual interaction is not claimed verified."
+    }
+  },
+  "renderedEvidence": [
+    {
+      "viewport": "1365x900",
+      "artifact": "completion-dialog-1365.png",
+      "observation": "Light completion dialog with three file actions, saved preference and safe Close; mocked bridge."
+    },
+    {
+      "viewport": "1365x900",
+      "artifact": "running-download-1365.png",
+      "observation": "Unknown-total fixture uses indeterminate progress; settings and queue controls fit the scrollable dialog."
+    },
+    {
+      "viewport": "820x720",
+      "artifact": "transfer-persian-820.png",
+      "observation": "Persian dark transfer dialog with RTL controls and long filename; focus trap and Escape checked."
+    },
+    {
+      "viewport": "390x844",
+      "artifact": "completion-persian-390.png",
+      "observation": "Narrow Persian completion layout and persistent checkbox retain focus; long filename wraps."
+    },
+    {
+      "viewport": "390x844",
+      "artifact": "queues-persian-390.png",
+      "observation": "Queue catalog, Persian names and protected Main queue with compact actions fit without horizontal document overflow."
+    },
+    {
+      "viewport": "390x844",
+      "artifact": "settings-persian-390.png",
+      "observation": "Full-page narrow grouped preferences, default queue mode, completion preference and confirmed reset."
+    }
+  ]
+}

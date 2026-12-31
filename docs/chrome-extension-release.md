@@ -8,6 +8,6 @@
 
 This is an HTTP correctness update, not a fix for the outstanding YouTube HTTP 403 failure. No universal YouTube download-success claim is made. Sources requiring protected transports remain unavailable.
 
-Included in [Rava 0.6.0](https://github.com/asgharhosseini/rava-dm/releases/tag/v0.6.0). Extract the Chrome ZIP into a permanent folder and use the normal Load unpacked or Reload action in Chrome. Existing preferences and Native Messaging identity are preserved.
+Included in [Rava 0.7.0](https://github.com/asgharhosseini/rava-dm/releases/tag/v0.7.0). Extract the Chrome ZIP into a permanent folder and use the normal Load unpacked or Reload action in Chrome. Existing preferences and Native Messaging identity are preserved.
 
 [Source](https://github.com/asgharhosseini/rava-dm) · [Support](https://donofa.ir/asgharhosseiniv)

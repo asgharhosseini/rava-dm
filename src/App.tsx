@@ -52,6 +52,8 @@ import { api, isDesktop } from "./api";
 import { Updater } from "./Updater";
 import { DownloadPreview } from "./DownloadPreview";
 import { ExtensionSetup } from "./ExtensionSetup";
+import { CompletionDialog, MoveDialog } from "./DownloadDialogs";
+import { QueueManager } from "./QueueManager";
 import { translator, type TranslationKey } from "./i18n";
 import type { Intake, Settings, Snapshot, Status } from "./types";
 import { bytes, hostname, percent, remaining } from "./utils";
@@ -63,6 +65,7 @@ type View =
   | "scheduled"
   | "paused"
   | "failed"
+  | "queues"
   | "settings"
   | "extensions"
   | "about";
@@ -119,6 +122,10 @@ export default function App() {
   const [batchBusy, setBatchBusy] = useState(false);
   const [sort, setSort] = useState("newest");
   const [review, setReview] = useState<Intake | null>(null);
+  const [completionId, setCompletionId] = useState<string | null>(null);
+  const dismissedCompletions = useRef(new Set<string>());
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [moveIds, setMoveIds] = useState<string[] | null>(null);
   const dismissedIntakes = useRef(new Set<string>());
   const latestSpeed = useRef(0);
   const t = useMemo(() => translator(localLanguage), [localLanguage]);
@@ -130,6 +137,11 @@ export default function App() {
     setReview(null);
     refresh();
   }, [review, refresh]);
+  const completionDone = useCallback(() => {
+    if (completionId) dismissedCompletions.current.add(completionId);
+    setCompletionId(null);
+    refresh();
+  }, [completionId, refresh]);
   useEffect(() => {
     const timer = setInterval(() => {
       const pending = data.pending || [];
@@ -137,15 +149,60 @@ export default function App() {
         setReview(null);
         return;
       }
-      if (!review && !document.querySelector(".modal-backdrop")) {
+      if (completionId) {
+        if (!data.downloads.some((job) => job.id === completionId))
+          setCompletionId(null);
+        return;
+      }
+      if (
+        !review &&
+        !document.querySelector(".modal-backdrop") &&
+        !document.activeElement?.matches(
+          "input,textarea,select,[contenteditable]",
+        )
+      ) {
         const next = pending.find(
           (p) => !dismissedIntakes.current.has(`${p.id}:${p.state}`),
         );
-        if (next) setReview(next);
+        if (next) {
+          setReview(next);
+          return;
+        }
+        if (
+          data.settings.show_completion_dialogs !== false &&
+          view !== "settings"
+        ) {
+          const id = (data.completions || []).find(
+            (id) =>
+              !dismissedCompletions.current.has(id) &&
+              data.downloads.some(
+                (job) => job.id === id && job.status === "completed",
+              ),
+          );
+          if (id) setCompletionId(id);
+        }
       }
     }, 250);
     return () => clearInterval(timer);
-  }, [data.pending, review]);
+  }, [
+    data.pending,
+    data.completions,
+    data.downloads,
+    data.settings.show_completion_dialogs,
+    review,
+    completionId,
+    view,
+  ]);
+  useEffect(() => {
+    setSelectedIds((previous) => {
+      const next = new Set(
+        [...previous].filter((id) =>
+          data.downloads.some((job) => job.id === id),
+        ),
+      );
+      return next.size === previous.size ? previous : next;
+    });
+  }, [data.downloads]);
   const closeDetail = useCallback(() => setDetailId(null), []);
   const closeConfirm = useCallback(() => setConfirmId(null), []);
   const closeClear = useCallback(() => {
@@ -253,6 +310,7 @@ export default function App() {
   const queueNames = [
     ...new Set([
       "Main queue",
+      ...(data.queues || []),
       ...(data.settings.saved_queues || []),
       ...downloads.map((d) => d.queue),
     ]),
@@ -293,7 +351,11 @@ export default function App() {
   );
   const mutationsDisabled = connection !== "online" || batchBusy;
   const detail = downloads.find((job) => job.id === detailId);
-  const isList = !["settings", "extensions", "about"].includes(view);
+  const isList = !["settings", "extensions", "about", "queues"].includes(view);
+  const completion = downloads.find((job) => job.id === completionId);
+  const allVisibleSelected =
+    visible.length > 0 && visible.every((job) => selectedIds.has(job.id));
+  const someVisibleSelected = visible.some((job) => selectedIds.has(job.id));
   const heading = category
     ? t(category as TranslationKey)
     : queue
@@ -388,6 +450,15 @@ export default function App() {
           </nav>
           <div className="nav-label queue-label">{t("queues")}</div>
           <nav aria-label={t("queues")}>
+            <button
+              className={`nav-item ${view === "queues" ? "selected" : ""}`}
+              onClick={() => navigate("queues")}
+              title={t("manageQueues")}
+              aria-label={t("manageQueues")}
+            >
+              <Settings2 size={17} />
+              <span>{t("manageQueues")}</span>
+            </button>
             {queueNames.map((name) => (
               <button
                 title={name === "Main queue" ? t("mainQueue") : name}
@@ -734,10 +805,56 @@ export default function App() {
                 </div>
               </div>
               <div className="table-scroll">
+                {selectedIds.size > 0 && (
+                  <div
+                    className="selection-toolbar"
+                    role="group"
+                    aria-label={t("moveSelected")}
+                  >
+                    <span>
+                      {selectedIds.size} {t("selectedDownloads")}
+                    </span>
+                    <button
+                      className="compact-action"
+                      disabled={mutationsDisabled}
+                      onClick={() => setMoveIds([...selectedIds])}
+                    >
+                      {t("moveSelected")}
+                    </button>
+                    <button
+                      className="compact-action"
+                      onClick={() => setSelectedIds(new Set())}
+                    >
+                      {t("clearSelection")}
+                    </button>
+                  </div>
+                )}
                 <table className="download-table">
                   <thead>
                     <tr>
                       <th scope="col">
+                        <input
+                          className="download-select"
+                          type="checkbox"
+                          aria-label={t("selectAllVisible")}
+                          checked={allVisibleSelected}
+                          disabled={!visible.length || mutationsDisabled}
+                          ref={(node) => {
+                            if (node)
+                              node.indeterminate =
+                                someVisibleSelected && !allVisibleSelected;
+                          }}
+                          onChange={(e) =>
+                            setSelectedIds((previous) => {
+                              const next = new Set(previous);
+                              for (const job of visible) {
+                                if (e.target.checked) next.add(job.id);
+                                else next.delete(job.id);
+                              }
+                              return next;
+                            })
+                          }
+                        />
                         {t("file")}
                         <ArrowDown size={12} />
                       </th>
@@ -763,26 +880,43 @@ export default function App() {
                           className={`download-row status-${job.status}`}
                         >
                           <td>
-                            <button
-                              className="file-cell"
-                              onClick={() => setDetailId(job.id)}
-                            >
-                              <span
-                                className={`file-icon type-${job.category.toLowerCase()}`}
+                            <div className="file-entry">
+                              <input
+                                className="download-select"
+                                type="checkbox"
+                                checked={selectedIds.has(job.id)}
+                                disabled={mutationsDisabled}
+                                aria-label={`${t("selectDownload")}: ${job.filename}`}
+                                onChange={(e) =>
+                                  setSelectedIds((previous) => {
+                                    const next = new Set(previous);
+                                    if (e.target.checked) next.add(job.id);
+                                    else next.delete(job.id);
+                                    return next;
+                                  })
+                                }
+                              />
+                              <button
+                                className="file-cell"
+                                onClick={() => setDetailId(job.id)}
                               >
-                                <FileIcon size={18} />
-                              </span>
-                              <span className="file-description">
-                                <strong dir="auto" title={job.filename}>
-                                  {job.filename}
-                                </strong>
-                                <span>
-                                  {hostname(job.url)}
-                                  <span className="source-divider">·</span>
-                                  {t(job.category as TranslationKey)}
+                                <span
+                                  className={`file-icon type-${job.category.toLowerCase()}`}
+                                >
+                                  <FileIcon size={18} />
                                 </span>
-                              </span>
-                            </button>
+                                <span className="file-description">
+                                  <strong dir="auto" title={job.filename}>
+                                    {job.filename}
+                                  </strong>
+                                  <span>
+                                    {hostname(job.url)}
+                                    <span className="source-divider">·</span>
+                                    {t(job.category as TranslationKey)}
+                                  </span>
+                                </span>
+                              </button>
+                            </div>
                           </td>
                           <td className="size-cell" dir="ltr">
                             {bytes(job.total)}
@@ -990,15 +1124,34 @@ export default function App() {
           </div>
         ) : view === "settings" ? (
           <SettingsView
-            key={JSON.stringify(data.settings)}
             settings={data.settings}
+            queues={queueNames}
+            onManageQueues={() => navigate("queues")}
             t={t}
+            onReset={async () => {
+              const settings = await api.resetSettings();
+              setData(await api.snapshot());
+              setLocalLanguage(settings.language);
+              notify(translator(settings.language)("saved"));
+              refresh();
+              return settings;
+            }}
             onSave={async (settings) => {
               await api.saveSettings(settings);
-              setData((previous) => ({ ...previous, settings }));
-              notify(t("saved"));
+              setData(await api.snapshot());
+              setLocalLanguage(settings.language);
+              notify(translator(settings.language)("saved"));
               refresh();
             }}
+          />
+        ) : view === "queues" ? (
+          <QueueManager
+            queues={queueNames}
+            downloads={downloads}
+            settings={data.settings}
+            t={t}
+            refresh={refresh}
+            online={connection === "online"}
           />
         ) : view === "extensions" ? (
           <>
@@ -1046,6 +1199,28 @@ export default function App() {
           done={reviewDone}
         />
       )}
+      {completion && (
+        <CompletionDialog
+          key={completion.id}
+          job={completion}
+          t={t}
+          done={completionDone}
+        />
+      )}
+      {moveIds && (
+        <MoveDialog
+          ids={moveIds}
+          queues={queueNames}
+          t={t}
+          onClose={() => setMoveIds(null)}
+          done={() => {
+            setMoveIds(null);
+            setSelectedIds(new Set());
+            notify(t("downloadsMoved"));
+            refresh();
+          }}
+        />
+      )}
       {detail && (
         <DetailDialog
           job={detail}
@@ -1053,6 +1228,9 @@ export default function App() {
           onClose={closeDetail}
           run={run}
           refresh={refresh}
+          settings={data.settings}
+          queues={queueNames}
+          online={connection === "online"}
         />
       )}
       {clearIds && (

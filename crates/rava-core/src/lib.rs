@@ -4,6 +4,7 @@ mod engine;
 mod intake;
 mod media;
 mod model;
+mod queues;
 mod storage;
 pub mod transfer;
 

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod extension_setup;
+mod files;
 mod updater;
 
 use rava_core::{AddRequest, Download, Manager, Settings};
@@ -17,6 +18,8 @@ struct Snapshot {
     settings: Settings,
     version: &'static str,
     pending: Vec<rava_core::Intake>,
+    completions: Vec<String>,
+    queues: Vec<String>,
 }
 
 #[tauri::command]
@@ -26,6 +29,8 @@ async fn snapshot(engine: State<'_, Engine>) -> CommandResult<Snapshot> {
         settings: engine.settings().map_err(|e| e.to_string())?,
         version: env!("CARGO_PKG_VERSION"),
         pending: engine.pending().map_err(|e| e.to_string())?,
+        completions: engine.completion_notices().map_err(|e| e.to_string())?,
+        queues: engine.queue_names().map_err(|e| e.to_string())?,
     })
 }
 
@@ -144,6 +149,61 @@ async fn clear_completed(engine: State<'_, Engine>, ids: Vec<String>) -> Command
 #[tauri::command]
 fn save_settings(engine: State<'_, Engine>, settings: Settings) -> CommandResult<()> {
     engine.save_settings(&settings).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn reset_settings(engine: State<'_, Engine>) -> CommandResult<Settings> {
+    engine.reset_settings().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn acknowledge_completion(
+    engine: State<'_, Engine>,
+    id: String,
+    disable: bool,
+) -> CommandResult<()> {
+    engine
+        .acknowledge_completion(&id, disable)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn edit_queue(engine: State<'_, Engine>, edit: rava_core::QueueEdit) -> CommandResult<()> {
+    engine
+        .inner()
+        .clone()
+        .edit_queue(edit)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn move_downloads(
+    engine: State<'_, Engine>,
+    ids: Vec<String>,
+    target: String,
+) -> CommandResult<()> {
+    engine
+        .inner()
+        .clone()
+        .move_downloads(ids, target)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn set_download_limits(
+    engine: State<'_, Engine>,
+    id: String,
+    connections: Option<usize>,
+    speed: Option<u64>,
+) -> CommandResult<()> {
+    engine
+        .inner()
+        .clone()
+        .set_download_limits(id, connections, speed)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -281,6 +341,13 @@ fn main() {
             clear_completed,
             replace_url,
             save_settings,
+            reset_settings,
+            acknowledge_completion,
+            edit_queue,
+            move_downloads,
+            set_download_limits,
+            files::open_file,
+            files::open_with,
             open_folder,
             open_external,
             register_browser_host,
