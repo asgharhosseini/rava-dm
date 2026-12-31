@@ -89,6 +89,7 @@ export async function mockEngine(
         if (
           [
             "control_queue",
+            "add_download",
             "retry_failed",
             "clear_completed",
             "acknowledge_completion",

@@ -2753,6 +2753,63 @@ th input.download-select {
   background: var(--green-soft);
   font-size: 12px;
 }
+.import-options {
+  margin-top: 16px;
+}
+.import-options > div {
+  min-width: 0;
+}
+.import-options label {
+  display: block;
+  margin-bottom: 7px;
+}
+.text-import-preview {
+  margin-block: 14px;
+  padding-block: 10px;
+  border-block: 1px solid var(--border);
+  font-size: 12px;
+}
+.import-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0 0 9px;
+  font-variant-numeric: tabular-nums;
+}
+.text-import-preview summary {
+  cursor: pointer;
+  padding-block: 7px;
+  line-height: 1.6;
+}
+.import-link-list {
+  max-height: 140px;
+  overflow: auto;
+  margin-block: 8px;
+  padding-inline-start: 25px;
+  padding-inline-end: 8px;
+  color: var(--muted);
+}
+.import-link-list li {
+  margin-block: 7px;
+  overflow-wrap: anywhere;
+}
+.import-link-list code {
+  font-size: 11px;
+  white-space: pre-wrap;
+}
+.import-invalid {
+  color: var(--red);
+}
+.text-import-preview .checkbox-row {
+  margin-block: 10px 4px;
+  align-items: flex-start;
+  line-height: 1.7;
+}
+@media (max-width: 600px) {
+  .import-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .completion-body {
   padding: 22px 25px 0;
 }

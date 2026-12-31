@@ -15,6 +15,30 @@ const en = {
   donate: "Support Rava",
   subtitle: "A little less waiting. A lot more control.",
   newDownload: "New download",
+  linkSeparator: "Link separator",
+  separatorNewline: "New line",
+  separatorWhitespace: "Whitespace (space or tab)",
+  separatorComma: "Comma (, or ،)",
+  separatorSemicolon: "Semicolon (; or ؛)",
+  separatorCustom: "Custom separator",
+  customSeparator: "Custom separator text",
+  customSeparatorHint:
+    "Enter a literal separator of 1–32 characters without line breaks.",
+  separatorHint:
+    "Choose a separator that does not appear inside your URLs. Query parameters are kept unchanged. Up to 100 unique links.",
+  extractTextLinks: "Extract links from surrounding text",
+  extractTextHint:
+    "Find URL tokens bounded by whitespace, quotes or angle brackets. Punctuation is kept exactly; inspect the preview before adding.",
+  importPreview: "Detected link preview",
+  validLinks: "valid links",
+  duplicateLinks: "duplicates removed",
+  invalidLinks: "invalid entries",
+  invalidImportHint:
+    "Fix invalid entries or choose to import valid links only.",
+  importOnlyValid: "Import valid links only; skip invalid entries",
+  importTooLarge: "Text input must be no larger than 1 MiB.",
+  importReadError:
+    "The text file could not be read. Choose another file or paste its contents.",
   download: "Download",
   downloads: "downloads",
   search: "Search downloads…",
@@ -112,7 +136,8 @@ const en = {
   pausing: "Pausing…",
   failed: "Needs attention",
   url: "Download links",
-  urlHint: "One HTTP or HTTPS link per line. Up to 100 links.",
+  urlHint:
+    "Paste HTTP/HTTPS links or text, or import a UTF-8 TXT file. Up to 100 unique links.",
   import: "Import links",
   filename: "File name",
   filenameHint: "Optional; used for a single link",
@@ -239,6 +264,30 @@ const fa: Record<TranslationKey, string> = {
   donate: "حمایت از راوا",
   subtitle: "انتظار کمتر، کنترل بیشتر.",
   newDownload: "دانلود جدید",
+  linkSeparator: "جداکنندهٔ لینک‌ها",
+  separatorNewline: "خط جدید",
+  separatorWhitespace: "فاصله یا تب",
+  separatorComma: "ویرگول انگلیسی یا فارسی (, یا ،)",
+  separatorSemicolon: "نقطه‌ویرگول انگلیسی یا فارسی (; یا ؛)",
+  separatorCustom: "جداکنندهٔ دلخواه",
+  customSeparator: "متن جداکنندهٔ دلخواه",
+  customSeparatorHint:
+    "جداکننده‌ای ثابت از ۱ تا ۳۲ نویسه و بدون خط جدید وارد کنید.",
+  separatorHint:
+    "جداکننده‌ای انتخاب کنید که داخل لینک‌ها نباشد. پارامترهای لینک تغییر نمی‌کنند. حداکثر ۱۰۰ لینک یکتا.",
+  extractTextLinks: "استخراج لینک از میان متن",
+  extractTextHint:
+    "لینک‌های جداشده با فاصله، نقل‌قول یا <> شناسایی می‌شوند. نشانه‌گذاری تغییر نمی‌کند؛ پیش‌نمایش را بررسی کنید.",
+  importPreview: "پیش‌نمایش لینک‌های شناسایی‌شده",
+  validLinks: "لینک معتبر",
+  duplicateLinks: "تکراری حذف‌شده",
+  invalidLinks: "مورد نامعتبر",
+  invalidImportHint:
+    "موارد نامعتبر را اصلاح کنید یا فقط لینک‌های معتبر را وارد کنید.",
+  importOnlyValid: "فقط لینک‌های معتبر وارد شوند؛ موارد نامعتبر رد شوند",
+  importTooLarge: "حجم متن نباید بیشتر از ۱ مگابایت باشد.",
+  importReadError:
+    "فایل متنی خوانده نشد؛ فایل دیگری انتخاب کنید یا متن آن را بچسبانید.",
   download: "دانلود",
   downloads: "دانلود",
   search: "جست‌وجوی دانلودها…",
@@ -335,7 +384,8 @@ const fa: Record<TranslationKey, string> = {
   pausing: "در حال توقف…",
   failed: "نیازمند بررسی",
   url: "لینک‌های دانلود",
-  urlHint: "در هر خط یک لینک HTTP یا HTTPS؛ حداکثر ۱۰۰ لینک.",
+  urlHint:
+    "لینک‌های HTTP/HTTPS یا متن را بچسبانید یا فایل TXT با کدگذاری UTF-8 وارد کنید؛ حداکثر ۱۰۰ لینک یکتا.",
   import: "ورود از فایل",
   filename: "نام فایل",
   filenameHint: "اختیاری؛ برای یک لینک",

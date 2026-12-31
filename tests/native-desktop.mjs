@@ -127,7 +127,12 @@ try {
   await page.getByRole("button", { name: "New download", exact: true }).click();
   await page
     .getByLabel("Download links", { exact: true })
-    .fill(`${url}/native-transfer-fixture.bin`);
+    .fill(
+      `Download this <${url}/native-transfer-fixture.bin> and again "${url}/native-transfer-fixture.bin"`,
+    );
+  await page.getByLabel("Link separator", { exact: true }).selectOption("text");
+  await page.getByText("1 valid links", { exact: true }).waitFor();
+  await page.getByText("1 duplicates removed", { exact: true }).waitFor();
   await page
     .getByRole("button", { name: "Review download", exact: true })
     .click();
@@ -303,6 +308,7 @@ try {
         mocked: false,
         tests: [
           "real Tauri IPC snapshot",
+          "text extraction deduplicates into the existing per-file confirmation flow",
           "UI intake downloads byte-exact HTTP range fixture",
           "external native host ACK and live desktop intake",
           "SHA-256 matches both completed fixtures",

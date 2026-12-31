@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -24,6 +25,7 @@ import { api, isDesktop } from "./api";
 import { translator, type TranslationKey } from "./i18n";
 import type { Download, Settings } from "./types";
 import { bytes, hostname, parseUrls, remaining } from "./utils";
+import { parseDownloadText, type LinkSeparator } from "./text-import";
 import { TransferPanel } from "./DownloadDialogs";
 
 export type T = ReturnType<typeof translator>;
@@ -131,11 +133,35 @@ export function AddDialog({
   onDone: () => void;
 }) {
   const [urls, setUrls] = useState("");
+  const [separator, setSeparator] = useState<LinkSeparator>("newline");
+  const [customSeparator, setCustomSeparator] = useState("");
+  const [skipInvalid, setSkipInvalid] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const parsed = useMemo(() => {
+    try {
+      return {
+        value: parseDownloadText(urls, separator, customSeparator),
+        error: "",
+      };
+    } catch (e) {
+      return { value: null, error: t((e as Error).message as TranslationKey) };
+    }
+  }, [urls, separator, customSeparator, t]);
+  function updateText(value: string) {
+    setUrls(value);
+    setSkipInvalid(false);
+    setError("");
+  }
   return (
-    <Modal title={t("newDownload")} onClose={onClose} t={t}>
+    <Modal
+      title={t("newDownload")}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+      t={t}
+    >
       <form
         className="dialog-form"
         onSubmit={async (event: FormEvent) => {
@@ -145,13 +171,15 @@ export function AddDialog({
             setError(t("desktopRequired"));
             return;
           }
-          let values: string[];
-          try {
-            values = parseUrls(urls);
-          } catch (e) {
-            setError(t((e as Error).message as TranslationKey));
+          if (parsed.error || !parsed.value?.urls.length) {
+            setError(parsed.error || t("emptyUrls"));
             return;
           }
+          if (parsed.value.invalid.length && !skipInvalid) {
+            setError(t("invalidImportHint"));
+            return;
+          }
+          const values = parsed.value.urls;
           setBusy(true);
           const failed: string[] = [];
           const errors: string[] = [];
@@ -166,6 +194,8 @@ export function AddDialog({
           setBusy(false);
           if (failed.length) {
             setUrls(failed.join("\n"));
+            setSeparator("newline");
+            setSkipInvalid(false);
             setError(
               (failed.length < values.length ? t("partialAdd") + " " : "") +
                 [...new Set(errors)].join(" · "),
@@ -178,6 +208,7 @@ export function AddDialog({
           <button
             type="button"
             className="text-button"
+            disabled={busy}
             onClick={() => inputRef.current?.click()}
           >
             <Upload size={14} />
@@ -189,13 +220,114 @@ export function AddDialog({
           dir="ltr"
           className="url-input"
           value={urls}
-          onChange={(e) => setUrls(e.target.value)}
+          onChange={(e) => updateText(e.target.value)}
+          disabled={busy}
           placeholder="https://example.com/file.zip"
           rows={4}
           maxLength={1024 * 1024}
           required
         />
         <p className="field-hint">{t("urlHint")}</p>
+        <div className="form-grid import-options">
+          <div>
+            <label htmlFor="link-separator">{t("linkSeparator")}</label>
+            <select
+              id="link-separator"
+              disabled={busy}
+              value={separator}
+              onChange={(e) => {
+                setSeparator(e.target.value as LinkSeparator);
+                setSkipInvalid(false);
+                setError("");
+              }}
+            >
+              <option value="newline">{t("separatorNewline")}</option>
+              <option value="whitespace">{t("separatorWhitespace")}</option>
+              <option value="comma">{t("separatorComma")}</option>
+              <option value="semicolon">{t("separatorSemicolon")}</option>
+              <option value="custom">{t("separatorCustom")}</option>
+              <option value="text">{t("extractTextLinks")}</option>
+            </select>
+          </div>
+          {separator === "custom" && (
+            <div>
+              <label htmlFor="custom-separator">{t("customSeparator")}</label>
+              <input
+                id="custom-separator"
+                dir="ltr"
+                maxLength={32}
+                required
+                value={customSeparator}
+                disabled={busy}
+                onChange={(e) => {
+                  setCustomSeparator(e.target.value);
+                  setSkipInvalid(false);
+                  setError("");
+                }}
+              />
+            </div>
+          )}
+        </div>
+        <p className="field-hint">
+          {t(separator === "text" ? "extractTextHint" : "separatorHint")}
+        </p>
+        {urls.trim() && parsed.value && (
+          <section
+            className="text-import-preview"
+            aria-label={t("importPreview")}
+          >
+            <p className="import-summary" role="status">
+              <span>
+                {parsed.value.urls.length} {t("validLinks")}
+              </span>
+              <span>
+                {parsed.value.duplicates} {t("duplicateLinks")}
+              </span>
+              <span>
+                {parsed.value.invalid.length} {t("invalidLinks")}
+              </span>
+            </p>
+            {parsed.value.urls.length > 0 && (
+              <details>
+                <summary>{t("importPreview")}</summary>
+                <ol className="import-link-list" dir="ltr">
+                  {parsed.value.urls.map((url) => (
+                    <li key={url}>
+                      <code>{url}</code>
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            )}
+            {parsed.value.invalid.length > 0 && (
+              <>
+                <details className="import-invalid">
+                  <summary>{t("invalidImportHint")}</summary>
+                  <ul className="import-link-list" dir="ltr">
+                    {parsed.value.invalid.slice(0, 10).map((value, i) => (
+                      <li key={i}>
+                        <code>
+                          {value.length > 200
+                            ? value.slice(0, 200) + "…"
+                            : value}
+                        </code>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    disabled={busy}
+                    checked={skipInvalid}
+                    onChange={(e) => setSkipInvalid(e.target.checked)}
+                  />
+                  {t("importOnlyValid")}
+                </label>
+              </>
+            )}
+          </section>
+        )}
         <input
           type="file"
           ref={inputRef}
@@ -205,9 +337,19 @@ export function AddDialog({
           onChange={async (e) => {
             const file = e.target.files?.[0];
             if (file) {
-              if (file.size > 1024 * 1024) setError(t("tooManyUrls"));
-              else setUrls(await file.text());
+              setBusy(true);
+              try {
+                if (file.size > 1024 * 1024) {
+                  updateText("");
+                  setError(t("importTooLarge"));
+                } else updateText(await file.text());
+              } catch {
+                setError(t("importReadError"));
+              } finally {
+                setBusy(false);
+              }
             }
+            e.target.value = "";
           }}
         />
         <p className="info-note">
@@ -215,9 +357,9 @@ export function AddDialog({
             ? "Review the filename, folder, queue and transfer options before starting."
             : "پیش از شروع، نام فایل، مسیر، صف و تنظیمات دریافت را بررسی می‌کنید."}
         </p>
-        {error && (
+        {(error || (urls.trim() && parsed.error)) && (
           <div role="alert" className="form-error">
-            {error}
+            {error || parsed.error}
           </div>
         )}
         <footer className="modal-footer">
@@ -229,7 +371,16 @@ export function AddDialog({
           >
             {t("cancel")}
           </button>
-          <button className="button primary" disabled={busy}>
+          <button
+            className="button primary"
+            disabled={
+              busy ||
+              Boolean(parsed.error) ||
+              (Boolean(urls.trim()) &&
+                (!parsed.value?.urls.length ||
+                  (Boolean(parsed.value.invalid.length) && !skipInvalid)))
+            }
+          >
             {busy ? (
               <LoaderCircle className="spin" size={17} />
             ) : (

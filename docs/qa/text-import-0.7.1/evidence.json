@@ -1,0 +1,55 @@
+{
+  "contract": "../../dialogs-queues-design.md — text import in New download; explicit separators, exact previews, invalid-entry consent and existing per-file review.",
+  "targetViewports": ["1365x900", "820x720", "390x844"],
+  "accessibility": {
+    "status": "pass",
+    "evidence": "Labeled select/custom fields and skip checkbox, keyboard Enter on preview disclosure and Escape tested in Persian. Existing modal trap, focus restoration, reduced motion and workspace contrast checks passed in the same 23-test suite. Long URLs wrap in scrollable previews."
+  },
+  "responsive": {
+    "status": "pass",
+    "evidence": "Rendered light 1365x900 and Persian dark RTL at 820x720 and 390x844. Document and modal overflow assertions passed; narrow forms stack controls and lists scroll internally."
+  },
+  "contentStates": {
+    "loading": {
+      "status": "pass",
+      "evidence": "Existing delayed-snapshot UI case passed with stable connection feedback. File reading and intake disable editing while busy; delayed file-read timing is not separately tested."
+    },
+    "empty": {
+      "status": "pass",
+      "evidence": "New form starts empty; prose without URL tokens yields no valid links. Required text and valid-count checks prevent empty batches."
+    },
+    "error": {
+      "status": "pass",
+      "evidence": "Oversized TXT reports an error and accepts a replacement. Invalid tokens, UTF-8/custom delimiter limits and over 100 unique links are rejected without truncating."
+    },
+    "partial": {
+      "status": "pass",
+      "evidence": "Valid/duplicate/invalid counts precede intake. Import stays blocked until explicit skip-invalid consent. Engine-rejected links remain editable in the existing partial-intake test."
+    },
+    "success": {
+      "status": "pass",
+      "evidence": "Literal custom, whitespace and Persian/English punctuation separators parsed. Exact opaque queries retained; each unique valid URL is sent once and normal per-file review opens with zero downloads started."
+    },
+    "permission": {
+      "status": "pass",
+      "evidence": "Browser preview keeps the desktop-required boundary. Parsing fetches no URLs; browser tests use a mocked bridge and synthetic URLs."
+    }
+  },
+  "renderedEvidence": [
+    {
+      "viewport": "1365x900",
+      "artifact": "text-import-1365.png",
+      "observation": "Custom separator, exact expanded preview, duplicate/invalid counts and explicit skip checkbox; synthetic mocked bridge."
+    },
+    {
+      "viewport": "820x720",
+      "artifact": "text-import-persian-820.png",
+      "observation": "Persian dark RTL controls and keyboard-expanded preview fit the window."
+    },
+    {
+      "viewport": "390x844",
+      "artifact": "text-import-persian-390.png",
+      "observation": "Stacked custom separator, wrapping URLs and actionable invalid-entry controls fit modal bounds."
+    }
+  ]
+}
