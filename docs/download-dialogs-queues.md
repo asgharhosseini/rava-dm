@@ -1,5 +1,7 @@
 # Download dialogs and queues — Rava 0.7.1
 
+[پرامپت اجرایی ورود متن](text-import-prompt.fa.md)
+
 Click a download's filename to inspect its current bytes, speed, remaining time, connections and segments. Unknown file sizes use indeterminate progress. Closing this window leaves the transfer running. Pause/resume/retry and destination queue controls are available here. Per-file connection and speed changes checkpoint an active HTTP file before applying; an empty limit inherits the global preference and zero speed means unlimited. Streaming connections and speed limits remain unavailable.
 
 Newly completed transfers show one dialog at a time with **Open file**, **Show in folder**, **Open with…** and **Close**. Files never open automatically. Open with uses a native file chooser to select an `.exe` on Windows or an `.app` on macOS; cancelling keeps the dialog open. A missing file shows an error. **Do not show this dialog again** persists; re-enable **Show a dialog when a download completes** in Settings. Existing history does not generate dialogs when Rava starts. Notifications wait while another dialog or input is in use.

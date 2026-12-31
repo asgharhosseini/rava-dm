@@ -1,0 +1,16 @@
+{
+  "platform": "Windows x64",
+  "binary": ".local\\artifact071\\rava.exe",
+  "mocked": false,
+  "tests": [
+    "real Tauri IPC snapshot",
+    "text extraction deduplicates into the existing per-file confirmation flow",
+    "UI intake downloads byte-exact HTTP range fixture",
+    "external native host ACK and live desktop intake",
+    "SHA-256 matches both completed fixtures",
+    "real IPC queue CRUD, active checkpoint/move to held queue and per-job limits",
+    "completion notice acknowledgement and persisted do-not-show preference",
+    "Persian RTL and dark theme persist through native settings"
+  ],
+  "passed": true
+}
