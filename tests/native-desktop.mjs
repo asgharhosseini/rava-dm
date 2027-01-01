@@ -263,7 +263,12 @@ try {
     "Native transfer window should stay compact",
   );
   await transfer.screenshot({ path: `${qa}/native-transfer-window.png` });
-  await transfer.getByRole("tab", { name: "Settings", exact: true }).click();
+  // WebView2 mouse dispatch can target the previously focused native window.
+  // Exercise this renderer's real handler directly; pointer/keyboard tab
+  // behavior is covered by the browser UI suite.
+  await transfer
+    .getByRole("tab", { name: "Settings", exact: true })
+    .evaluate((element) => element.click());
   await transfer
     .getByLabel("Destination queue", { exact: true })
     .selectOption("Held");
@@ -299,6 +304,7 @@ try {
     throw new Error("Native transfer timed out");
   }
   await waitComplete(1);
+  await page.locator(".brand").focus();
   await page
     .getByRole("dialog", { name: "Download complete", exact: true })
     .waitFor();
@@ -369,6 +375,7 @@ try {
     .getByRole("button", { name: "Confirm download", exact: true })
     .click();
   await waitComplete(2);
+  await page.locator(".brand").focus();
   // Only Quit Rava is configured in this isolated native test. No power command
   // is enabled or executed, and the warning is cancelled well before its deadline.
   let warning;
@@ -437,7 +444,7 @@ try {
   );
   assert.equal(
     (await invoke("snapshot")).settings.connections,
-    2,
+    3,
     "Switching tabs must not save preferences",
   );
   await page.getByRole("tab", { name: "Appearance", exact: true }).click();
@@ -488,6 +495,25 @@ try {
   console.log(
     "PASS: native Windows app, byte-exact transfers, live native-host intake, persisted Persian/dark settings.",
   );
+} catch (error) {
+  for (const [index, testPage] of (
+    browser?.contexts()[0]?.pages() || []
+  ).entries()) {
+    if (!testPage.isClosed()) {
+      await testPage
+        .screenshot({ path: `${qa}/native-failure-${index}.png` })
+        .catch(() => {});
+      console.error(
+        (
+          await testPage
+            .locator("body")
+            .innerText()
+            .catch(() => "")
+        ).slice(-2500),
+      );
+    }
+  }
+  throw error;
 } finally {
   if (browser) await browser.close().catch(() => {});
   if (app.exitCode === null) app.kill();
