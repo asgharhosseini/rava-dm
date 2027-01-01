@@ -360,14 +360,16 @@ pub async fn preview_metadata(request: &AddRequest, settings: &Settings) -> Resu
             info.final_url = response.url().to_string();
             info.size = response.headers().get(reqwest::header::CONTENT_LENGTH).and_then(|v|v.to_str().ok()).and_then(|s|s.parse().ok());
             info.mime = response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v|v.to_str().ok()).map(|s|s.chars().take(100).collect());
-            if request.filename.is_none() {
+            let mut server_name = None;
+            if request.filename.is_none() || request.filename_is_suggestion {
                 if let Some(header) = response.headers().get(reqwest::header::CONTENT_DISPOSITION).and_then(|v|v.to_str().ok()) {
                     let parts: Vec<_> = header.split(';').filter_map(|s|s.trim().split_once('=')).collect();
                     let utf8 = parts.iter().find(|(k,_)|k.eq_ignore_ascii_case("filename*")).and_then(|(_,v)|v.split_once("''")).filter(|(charset,_)|charset.eq_ignore_ascii_case("utf-8")).map(|(_,v)|percent_encoding::percent_decode_str(v).decode_utf8_lossy().into_owned());
                     let plain = parts.iter().find(|(k,_)|k.eq_ignore_ascii_case("filename")).map(|(_,v)|v.trim_matches('"').to_string());
-                    if let Some(name) = utf8.or(plain) { info.filename = safe_filename(&name); }
+                    server_name = utf8.or(plain);
                 }
             }
+            info.filename = crate::suggest_filename(request, settings, server_name.as_deref(), info.mime.as_deref());
         },
         Ok(response) => info.warning = Some(format!("Metadata unavailable (HTTP {}). Size is unknown; you can still confirm the download.", response.status().as_u16())),
         Err(_) => info.warning = Some("Metadata could not be fetched. Size is unknown; you can retry or confirm the download.".into()),
@@ -375,6 +377,7 @@ pub async fn preview_metadata(request: &AddRequest, settings: &Settings) -> Resu
     let resolved = make_download(
         AddRequest {
             filename: Some(info.filename.clone()),
+            filename_is_suggestion: false,
             ..request.clone()
         },
         settings,

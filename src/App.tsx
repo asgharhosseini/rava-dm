@@ -1,3 +1,4 @@
+import { EndActionBanner } from "./EndActions";
 import {
   useCallback,
   useEffect,
@@ -343,6 +344,9 @@ export default function App() {
   const pausedQueues = data.settings.paused_queues || [];
   const allHeld = data.settings.downloads_paused === true;
   const queueHeld = queue !== null && pausedQueues.includes(queue);
+  const selectedPlan = queue
+    ? data.settings.queue_options?.[queue]?.schedule
+    : undefined;
   const completedInScope = downloads.filter(
     (j) => j.status === "completed" && (!queue || j.queue === queue),
   );
@@ -543,6 +547,7 @@ export default function App() {
         </div>
       </aside>
       <main className="main-workspace">
+        <EndActionBanner notice={data?.end_action} t={t} />
         <header className="topbar">
           <div className="breadcrumb">
             <span>{t("workspace")}</span>
@@ -709,6 +714,18 @@ export default function App() {
                 </select>
                 {queue && (
                   <button
+                    className="compact-action"
+                    disabled={mutationsDisabled}
+                    onClick={() =>
+                      void batch(() => api.startQueue(queue), t("queueStarted"))
+                    }
+                  >
+                    <Play size={15} />
+                    {t("startSelectedQueue")}
+                  </button>
+                )}
+                {queue && (
+                  <button
                     className={`compact-action ${queueHeld ? "held" : ""}`}
                     disabled={
                       mutationsDisabled ||
@@ -755,6 +772,24 @@ export default function App() {
                 <div className="queue-hold-notice" role="status">
                   <Pause size={14} />
                   {t(allHeld ? "allHeld" : "queueHeld")}
+                </div>
+              )}
+              {selectedPlan?.enabled && (
+                <div className="queue-hold-notice" role="status">
+                  {t(
+                    selectedPlan.finished
+                      ? "queueScheduleFinished"
+                      : selectedPlan.started
+                        ? "queueScheduleRunning"
+                        : "queueNextStart",
+                  )}{" "}
+                  ·{" "}
+                  {new Date(selectedPlan.start_at * 1000).toLocaleString(
+                    data.settings.language,
+                  )}
+                  {selectedPlan.stop_at
+                    ? ` · ${t("queueStopTime")}: ${new Date(selectedPlan.stop_at * 1000).toLocaleString(data.settings.language)}`
+                    : ""}
                 </div>
               )}
               <div className="list-toolbar">
@@ -898,7 +933,11 @@ export default function App() {
                               />
                               <button
                                 className="file-cell"
-                                onClick={() => setDetailId(job.id)}
+                                onClick={() =>
+                                  job.status !== "completed" && desktop
+                                    ? run(() => api.openProgress(job.id))
+                                    : setDetailId(job.id)
+                                }
                               >
                                 <span
                                   className={`file-icon type-${job.category.toLowerCase()}`}

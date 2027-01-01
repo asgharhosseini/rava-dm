@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod extension_setup;
 mod files;
+mod post_actions;
+mod progress_windows;
 mod updater;
 
 use rava_core::{AddRequest, Download, Manager, Settings};
@@ -20,10 +22,14 @@ struct Snapshot {
     pending: Vec<rava_core::Intake>,
     completions: Vec<String>,
     queues: Vec<String>,
+    end_action: Option<post_actions::EndNotice>,
 }
 
 #[tauri::command]
-async fn snapshot(engine: State<'_, Engine>) -> CommandResult<Snapshot> {
+async fn snapshot(
+    engine: State<'_, Engine>,
+    actions: State<'_, post_actions::PostActions>,
+) -> CommandResult<Snapshot> {
     Ok(Snapshot {
         downloads: engine.list().await,
         settings: engine.settings().map_err(|e| e.to_string())?,
@@ -31,6 +37,7 @@ async fn snapshot(engine: State<'_, Engine>) -> CommandResult<Snapshot> {
         pending: engine.pending().map_err(|e| e.to_string())?,
         completions: engine.completion_notices().map_err(|e| e.to_string())?,
         queues: engine.queue_names().map_err(|e| e.to_string())?,
+        end_action: actions.notice().await,
     })
 }
 
@@ -48,9 +55,18 @@ async fn preview_download(
     request: AddRequest,
 ) -> CommandResult<rava_core::PreviewInfo> {
     let settings = engine.settings().map_err(|e| e.to_string())?;
-    rava_core::preview_metadata(&request, &settings)
+    let mut info = rava_core::preview_metadata(&request, &settings)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    if request.filename.is_none() || request.filename_is_suggestion {
+        info.filename = rava_core::available_filename(
+            std::path::Path::new(&info.directory),
+            &info.filename,
+            &engine.list().await,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(info)
 }
 #[tauri::command]
 async fn check_destination(
@@ -131,6 +147,25 @@ async fn control_queue(
 }
 
 #[tauri::command]
+async fn save_queue_options(
+    engine: State<'_, Engine>,
+    queue: String,
+    options: rava_core::QueueOptions,
+) -> CommandResult<()> {
+    engine
+        .inner()
+        .clone()
+        .save_queue_options(queue, options)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn start_queue(engine: State<'_, Engine>, queue: String) -> CommandResult<()> {
+    engine.start_queue(&queue).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn retry_failed(engine: State<'_, Engine>, queue: Option<String>) -> CommandResult<usize> {
     engine
         .retry_failed(queue.as_deref())
@@ -154,6 +189,18 @@ fn save_settings(engine: State<'_, Engine>, settings: Settings) -> CommandResult
 #[tauri::command]
 fn reset_settings(engine: State<'_, Engine>) -> CommandResult<Settings> {
     engine.reset_settings().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn set_download_end_action(
+    engine: State<'_, Engine>,
+    id: String,
+    action: Option<rava_core::EndAction>,
+) -> CommandResult<()> {
+    engine
+        .set_download_end_action(&id, action)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -287,12 +334,16 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updater::Updates::default())
+        .manage(progress_windows::ProgressWindows::default())
+        .manage(post_actions::PostActions::default())
         .setup(|app| {
             let engine = Manager::open(&rava_core::data_directory()?)?;
             let engine_task = engine.clone();
             tauri::async_runtime::spawn(async move {
                 engine_task.start();
             });
+            progress_windows::monitor(app.handle().clone(), &engine);
+            post_actions::monitor(app.handle().clone(), &engine);
             app.manage(engine);
             use tauri::{
                 menu::{Menu, MenuItem},
@@ -324,12 +375,22 @@ fn main() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "end-action" {
+                    api.prevent_close();
+                    post_actions::cancel_from_close(window.app_handle().clone());
+                    return;
+                }
+                if window.label() != "main" {
+                    return;
+                }
                 api.prevent_close();
                 let _ = window.hide();
             }
         })
         .invoke_handler(tauri::generate_handler![
             snapshot,
+            post_actions::cancel_end_action,
+            set_download_end_action,
             add_download,
             preview_download,
             check_destination,
@@ -337,6 +398,11 @@ fn main() {
             decline_intake,
             control_download,
             control_queue,
+            save_queue_options,
+            start_queue,
+            progress_windows::open_progress_window,
+            progress_windows::close_progress_window,
+            progress_windows::set_progress_window_on_top,
             retry_failed,
             clear_completed,
             replace_url,

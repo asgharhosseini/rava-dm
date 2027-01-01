@@ -21,6 +21,9 @@ struct Message {
     kind: String,
     url: Option<String>,
     filename: Option<String>,
+    filename_is_suggestion: Option<bool>,
+    page_title: Option<String>,
+    media_title: Option<String>,
     referer: Option<String>,
     user_agent: Option<String>,
     id: Option<String>,
@@ -32,7 +35,7 @@ fn dispatch(store: &Store, value: Value) -> Result<Value> {
     let message: Message = serde_json::from_value(value).context("Invalid message fields")?;
     match message.kind.as_str() {
         "ping" => Ok(
-            json!({"ok": true, "version": env!("CARGO_PKG_VERSION"), "capabilities":["download-preview-v1", "media-capture-v1"], "media_available": rava_core::media_available()}),
+            json!({"ok": true, "version": env!("CARGO_PKG_VERSION"), "capabilities":["download-preview-v1", "media-capture-v1", "smart-names-v1"], "media_available": rava_core::media_available()}),
         ),
         "prepare" => {
             if message.media.is_some() && !rava_core::media_available() {
@@ -42,6 +45,9 @@ fn dispatch(store: &Store, value: Value) -> Result<Value> {
                 AddRequest {
                     url: message.url.context("URL is required")?,
                     filename: message.filename,
+                    filename_is_suggestion: message.filename_is_suggestion.unwrap_or(false),
+                    page_title: message.page_title,
+                    media_title: message.media_title,
                     referer: message.referer,
                     user_agent: message.user_agent,
                     media: message.media,

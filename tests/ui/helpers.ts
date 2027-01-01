@@ -5,9 +5,10 @@ export async function mockEngine(
   populated = true,
   delay = 0,
   updates = true,
+  preferences: Record<string, unknown> = {},
 ) {
   await page.addInitScript(
-    ({ populated, delay, updates }) => {
+    ({ populated, delay, updates, preferences }) => {
       const settings = {
         download_dir: "C:\\Downloads\\Rava",
         max_downloads: 3,
@@ -25,7 +26,14 @@ export async function mockEngine(
         show_completion_dialogs: true,
         default_queue: "Main queue",
         remember_last_queue: true,
+        naming_mode: "smart",
+        progress_auto_open: true,
+        progress_always_on_top: false,
+        queue_options: {} as Record<string, any>,
+        download_end_action: "none",
+        end_action_delay: 60,
       };
+      Object.assign(settings, preferences);
       const defaults = JSON.parse(JSON.stringify(settings));
       const completions: string[] = [];
       const baseline = {
@@ -76,12 +84,14 @@ export async function mockEngine(
               url: "https://media.example.com/clip.mp4",
               category: "Video",
               status: "paused",
+              pause_reason: "manual",
               speed: 0,
             },
           ]
         : [];
       let unavailable = false;
       let firstSnapshot = true;
+      let endNotice: any = null;
       const pending: Record<string, unknown>[] = [];
       let nextIntake = 0;
       (window as any).controlCalls = [];
@@ -89,7 +99,13 @@ export async function mockEngine(
         if (
           [
             "control_queue",
+            "save_queue_options",
+            "start_queue",
+            "open_progress_window",
+            "close_progress_window",
+            "set_progress_window_on_top",
             "add_download",
+            "confirm_intake",
             "retry_failed",
             "clear_completed",
             "acknowledge_completion",
@@ -99,6 +115,8 @@ export async function mockEngine(
             "edit_queue",
             "move_downloads",
             "set_download_limits",
+            "cancel_end_action",
+            "set_download_end_action",
           ].includes(command)
         )
           (window as any).controlCalls.push({ command, args });
@@ -109,6 +127,7 @@ export async function mockEngine(
           }
           if (unavailable) throw "Engine unavailable (test fixture)";
           return {
+            end_action: endNotice,
             downloads,
             settings,
             pending,
@@ -123,6 +142,7 @@ export async function mockEngine(
           };
         }
         if (command === "save_settings") {
+          const profiles = settings.queue_options;
           const catalog = settings.saved_queues,
             holds = settings.paused_queues,
             allHeld = settings.downloads_paused;
@@ -130,6 +150,7 @@ export async function mockEngine(
           settings.saved_queues = catalog;
           settings.paused_queues = holds;
           settings.downloads_paused = allHeld;
+          settings.queue_options = profiles;
           if (!settings.saved_queues.includes(settings.default_queue))
             settings.default_queue = "Main queue";
           if (!settings.show_completion_dialogs) completions.length = 0;
@@ -138,6 +159,7 @@ export async function mockEngine(
         if (command === "default_settings")
           return JSON.parse(JSON.stringify(defaults));
         if (command === "reset_settings") {
+          const profiles = settings.queue_options;
           const catalog = settings.saved_queues,
             holds = settings.paused_queues,
             all = settings.downloads_paused;
@@ -145,6 +167,7 @@ export async function mockEngine(
           settings.saved_queues = catalog;
           settings.paused_queues = holds;
           settings.downloads_paused = all;
+          settings.queue_options = profiles;
           return { ...settings };
         }
         if (command === "acknowledge_completion") {
@@ -166,12 +189,69 @@ export async function mockEngine(
             throw "The downloaded file is no longer at its saved location";
           return;
         }
+        if (command === "test_end_action") {
+          endNotice = args.notice;
+          return;
+        }
+        if (command === "cancel_end_action") {
+          endNotice = null;
+          return;
+        }
+        if (command === "set_download_end_action") {
+          const job = downloads.find((j) => j.id === args.id);
+          if (job) job.end_action = args.action;
+          return;
+        }
         if (command === "set_download_limits") {
           const job = downloads.find((j) => j.id === args.id);
           if (job) {
             job.connection_limit = args.connections;
             job.speed_limit_kib = args.speed;
           }
+          return;
+        }
+        if (
+          [
+            "open_progress_window",
+            "close_progress_window",
+            "set_progress_window_on_top",
+          ].includes(command)
+        )
+          return;
+        if (command === "save_queue_options") {
+          const options = args.options as any;
+          if (
+            options.max_downloads &&
+            (options.max_downloads < 1 || options.max_downloads > 16)
+          )
+            throw "Invalid concurrency";
+          settings.queue_options[String(args.queue)] = JSON.parse(
+            JSON.stringify(options),
+          );
+          return;
+        }
+        if (command === "start_queue") {
+          const name = String(args.queue);
+          if (settings.downloads_paused) {
+            for (const q of settings.saved_queues)
+              if (q !== name && !settings.paused_queues.includes(q))
+                settings.paused_queues.push(q);
+            settings.downloads_paused = false;
+          }
+          settings.paused_queues = settings.paused_queues.filter(
+            (q) => q !== name,
+          );
+          const profile = settings.queue_options[name];
+          if (profile?.schedule) profile.schedule.enabled = false;
+          for (const job of downloads)
+            if (
+              job.queue === name &&
+              job.status === "paused" &&
+              ["queue", "schedule"].includes(String(job.pause_reason))
+            ) {
+              job.status = "downloading";
+              job.pause_reason = null;
+            }
           return;
         }
         if (command === "move_downloads") {
@@ -183,8 +263,10 @@ export async function mockEngine(
               job.status === "downloading" &&
               (settings.downloads_paused ||
                 settings.paused_queues.includes(String(args.target)))
-            )
+            ) {
               job.status = "paused";
+              job.pause_reason = "queue";
+            }
           }
           return;
         }
@@ -221,6 +303,11 @@ export async function mockEngine(
             edit.kind === "rename"
               ? settings.paused_queues.map((q) => (q === name ? target : q))
               : settings.paused_queues.filter((q) => q !== name);
+          if (settings.queue_options[name]) {
+            if (edit.kind === "rename")
+              settings.queue_options[target] = settings.queue_options[name];
+            delete settings.queue_options[name];
+          }
           if (settings.default_queue === name) settings.default_queue = target;
           for (const job of downloads)
             if (job.queue === name) job.queue = target;
@@ -288,6 +375,7 @@ export async function mockEngine(
           const request = args.request as Record<string, unknown>;
           return {
             filename:
+              (window as any).previewFilenameOverride ||
               request.filename ||
               new URL(String(request.url)).pathname.split("/").pop(),
             directory:
@@ -349,8 +437,10 @@ export async function mockEngine(
           if (args.action === "remove") {
             const index = downloads.indexOf(item!);
             if (index >= 0) downloads.splice(index, 1);
-          } else if (item)
+          } else if (item) {
             item.status = args.action === "pause" ? "paused" : "queued";
+            item.pause_reason = args.action === "pause" ? "manual" : null;
+          }
           return;
         }
         if (command === "control_queue") {
@@ -363,12 +453,25 @@ export async function mockEngine(
               (q) => q !== args.queue,
             );
             if (paused) settings.paused_queues.push(String(args.queue));
+            if (paused && settings.queue_options[String(args.queue)]?.schedule)
+              settings.queue_options[String(args.queue)].schedule.enabled =
+                false;
           }
           for (const job of downloads.filter(
             (j) => args.queue === null || j.queue === args.queue,
           )) {
-            if (paused && job.status === "downloading") job.status = "paused";
-            if (!paused && job.status === "paused") job.status = "queued";
+            if (paused && job.status === "downloading") {
+              job.status = "paused";
+              job.pause_reason = "queue";
+            }
+            if (
+              !paused &&
+              job.status === "paused" &&
+              ["queue", "schedule"].includes(String(job.pause_reason))
+            ) {
+              job.status = "queued";
+              job.pause_reason = null;
+            }
           }
           return;
         }
@@ -395,7 +498,13 @@ export async function mockEngine(
         }
         if (command === "test_job_state") {
           const job = downloads.find((j) => j.id === args.id);
-          if (job) job.status = args.status;
+          if (job) {
+            job.status = args.status;
+            if (args.status === "completed") {
+              job.downloaded = job.total;
+              job.speed = 0;
+            }
+          }
         }
         if (command === "test_offline") unavailable = true;
         return;
@@ -405,6 +514,6 @@ export async function mockEngine(
         configurable: true,
       });
     },
-    { populated, delay, updates },
+    { populated, delay, updates, preferences },
   );
 }

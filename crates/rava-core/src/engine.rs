@@ -1,4 +1,7 @@
-use crate::{transfer, AddRequest, Download, QueueEdit, Settings, Status, Store};
+use crate::{
+    transfer, AddRequest, Download, PauseReason, QueueEdit, QueueOptions, QueueOrder, Settings,
+    Status, Store,
+};
 use anyhow::{bail, Context, Result};
 use fs2::FileExt;
 use std::{
@@ -26,6 +29,7 @@ pub struct Manager {
     stop: CancellationToken,
     suspended: AtomicBool,
     changing: AtomicBool,
+    ending: AtomicBool,
     changes: Mutex<()>,
     _lease: File,
 }
@@ -35,6 +39,10 @@ impl Manager {
         self.store.pending_intakes()
     }
     pub fn prepare(&self, request: AddRequest) -> Result<crate::Intake> {
+        anyhow::ensure!(
+            !self.ending.load(Ordering::SeqCst),
+            "A completion action is being applied. Try again shortly."
+        );
         self.store.prepare_intake(request, false)
     }
     pub fn confirm(
@@ -44,6 +52,10 @@ impl Manager {
         remember: bool,
         size: Option<u64>,
     ) -> Result<crate::Intake> {
+        anyhow::ensure!(
+            !self.ending.load(Ordering::SeqCst),
+            "A completion action is being applied. Try again shortly."
+        );
         self.store.confirm_intake(id, request, remember, size)
     }
     pub fn decline(&self, id: &str) -> Result<crate::Intake> {
@@ -61,6 +73,7 @@ impl Manager {
             .try_lock_exclusive()
             .context("Rava's download engine is already running")?;
         store.clear_completion_notices()?;
+        store.clear_end_actions()?;
         let names = store.queue_names()?;
         if names.len() <= 1000 {
             store.update_settings(|s| s.saved_queues = names)?;
@@ -75,6 +88,8 @@ impl Manager {
                 };
                 job.speed = 0;
                 job.connections = 0;
+                job.pause_reason =
+                    (job.status == Status::Paused).then_some(PauseReason::Interrupted);
                 store.save(job)?;
             }
         }
@@ -88,6 +103,7 @@ impl Manager {
             stop: CancellationToken::new(),
             suspended: AtomicBool::new(false),
             changing: AtomicBool::new(false),
+            ending: AtomicBool::new(false),
             changes: Mutex::new(()),
             _lease: lease,
         }))
@@ -112,8 +128,10 @@ impl Manager {
 
     async fn tick(self: &Arc<Self>) -> Result<()> {
         let mut state = self.inner.lock().await;
-        let settings = self.store.settings()?;
-        if self.suspended.load(Ordering::SeqCst) || self.changing.load(Ordering::SeqCst) {
+        if self.suspended.load(Ordering::SeqCst)
+            || self.changing.load(Ordering::SeqCst)
+            || self.ending.load(Ordering::SeqCst)
+        {
             return Ok(());
         }
         for job in self.store.list()? {
@@ -121,20 +139,9 @@ impl Manager {
                 state.jobs.push(job);
             }
         }
+        let settings = self.process_plans(&mut state)?;
         let available = settings.max_downloads.saturating_sub(state.active.len());
-        let candidates: Vec<String> = state
-            .jobs
-            .iter()
-            .filter(|j| {
-                matches!(j.status, Status::Queued | Status::Scheduled)
-                    && !settings.downloads_paused
-                    && !settings.paused_queues.contains(&j.queue)
-                    && j.start_at.is_none_or(|t| t <= crate::now())
-                    && !state.active.contains_key(&j.id)
-            })
-            .take(available)
-            .map(|d| d.id.clone())
-            .collect();
+        let candidates = queue_candidates(&state, &settings, available, crate::now());
         for id in candidates {
             let token = CancellationToken::new();
             let baseline = state
@@ -146,6 +153,7 @@ impl Manager {
             if let Some(job) = state.jobs.iter_mut().find(|j| j.id == id) {
                 job.status = Status::Downloading;
                 job.error = None;
+                job.pause_reason = None;
                 self.store.save(job)?;
             }
             state.active.insert(id.clone(), token.clone());
@@ -177,6 +185,7 @@ impl Manager {
                         Err(_) if token.is_cancelled() => {
                             job.status = Status::Paused;
                             job.error = None;
+                            job.pause_reason.get_or_insert(PauseReason::Interrupted);
                         }
                         Err(error) => {
                             job.status = Status::Failed;
@@ -209,6 +218,10 @@ impl Manager {
 
     pub async fn add(&self, request: AddRequest) -> Result<Download> {
         let mut state = self.inner.lock().await;
+        anyhow::ensure!(
+            !self.ending.load(Ordering::SeqCst),
+            "A completion action is being applied. Try again shortly."
+        );
         let job = self.store.enqueue(request)?;
         state.jobs.push(job.clone());
         Ok(job)
@@ -219,6 +232,9 @@ impl Manager {
             bail!("Download changes are being saved. Try again shortly.");
         }
         let mut state = self.inner.lock().await;
+        if self.changing.load(Ordering::SeqCst) {
+            bail!("Download changes are being saved. Try again shortly.");
+        }
         let active = state.active.get(id).cloned();
         let job = state
             .jobs
@@ -234,6 +250,7 @@ impl Manager {
             Status::Paused
         };
         job.speed = 0;
+        job.pause_reason = Some(PauseReason::Manual);
         self.store.save(job)?;
         if let Some(token) = active {
             token.cancel();
@@ -246,6 +263,9 @@ impl Manager {
             bail!("Download changes are being saved. Try again shortly.");
         }
         let mut state = self.inner.lock().await;
+        if self.changing.load(Ordering::SeqCst) {
+            bail!("Download changes are being saved. Try again shortly.");
+        }
         if state.active.contains_key(id) {
             bail!("Wait for the current transfer to stop");
         }
@@ -260,6 +280,7 @@ impl Manager {
         job.status = Status::Queued;
         job.start_at = None;
         job.error = None;
+        job.pause_reason = None;
         self.store.save(job)
     }
 
@@ -330,6 +351,13 @@ impl Manager {
                 settings.paused_queues.retain(|q| q != name);
                 if paused {
                     settings.paused_queues.push(name.to_string());
+                    if let Some(plan) = settings
+                        .queue_options
+                        .get_mut(name)
+                        .and_then(|o| o.schedule.as_mut())
+                    {
+                        plan.enabled = false;
+                    }
                 }
             }
         })?;
@@ -339,13 +367,23 @@ impl Manager {
             if paused && state.active.contains_key(&job.id) {
                 next.status = Status::Pausing;
                 next.speed = 0;
-            } else if !paused && job.status == Status::Paused {
+                if job.status != Status::Pausing || job.pause_reason != Some(PauseReason::Manual) {
+                    next.pause_reason = Some(PauseReason::Queue);
+                }
+            } else if !paused
+                && job.status == Status::Paused
+                && matches!(
+                    job.pause_reason,
+                    Some(PauseReason::Queue | PauseReason::Schedule)
+                )
+            {
                 next.status = if job.start_at.is_some_and(|time| time > crate::now()) {
                     Status::Scheduled
                 } else {
                     Status::Queued
                 };
                 next.error = None;
+                next.pause_reason = None;
             } else {
                 continue;
             }
@@ -420,6 +458,7 @@ impl Manager {
             next.paused_queues = current.paused_queues.clone();
             next.saved_queues = current.saved_queues.clone();
             next.last_queue = current.last_queue.clone();
+            next.queue_options = current.queue_options.clone();
             if !next.saved_queues.contains(&next.default_queue) {
                 next.default_queue = current.default_queue.clone();
             }
@@ -439,9 +478,11 @@ impl Manager {
                 saved_queues: current.saved_queues.clone(),
                 paused_queues: current.paused_queues.clone(),
                 downloads_paused: current.downloads_paused,
+                queue_options: current.queue_options.clone(),
                 ..Settings::default()
             };
         })?;
+        self.store.clear_end_actions()?;
         self.store.settings()
     }
     pub fn acknowledge_completion(&self, id: &str, disable: bool) -> Result<()> {
@@ -449,6 +490,284 @@ impl Manager {
     }
     pub fn queue_names(&self) -> Result<Vec<String>> {
         self.store.queue_names()
+    }
+
+    pub fn pending_end_actions(&self) -> Result<Vec<crate::EndEvent>> {
+        self.store.pending_end_actions()
+    }
+    pub fn clear_end_actions(&self) -> Result<()> {
+        self.store.clear_end_actions()
+    }
+    pub async fn end_action_busy(&self) -> Result<bool> {
+        let state = self.inner.lock().await;
+        let active = |j: &Download| {
+            matches!(
+                j.status,
+                Status::Downloading | Status::Pausing | Status::Queued | Status::Scheduled
+            )
+        };
+        Ok(self.suspended.load(Ordering::SeqCst)
+            || self.changing.load(Ordering::SeqCst)
+            || state.jobs.iter().any(active)
+            || self.store.list()?.iter().any(active)
+            || self.store.has_pending_intakes()?)
+    }
+    pub async fn begin_end_action(&self) -> Result<bool> {
+        self.ending.store(true, Ordering::SeqCst);
+        match self.end_action_busy().await {
+            Ok(false) => Ok(true),
+            Ok(true) => {
+                self.ending.store(false, Ordering::SeqCst);
+                Ok(false)
+            }
+            Err(error) => {
+                self.ending.store(false, Ordering::SeqCst);
+                Err(error)
+            }
+        }
+    }
+    pub fn finish_end_action(&self) {
+        self.ending.store(false, Ordering::SeqCst);
+    }
+
+    pub async fn set_download_end_action(
+        &self,
+        id: &str,
+        action: Option<crate::EndAction>,
+    ) -> Result<()> {
+        let mut state = self.inner.lock().await;
+        let job = state
+            .jobs
+            .iter_mut()
+            .find(|j| j.id == id)
+            .context("Download not found")?;
+        anyhow::ensure!(
+            job.status != Status::Completed,
+            "This download has already completed"
+        );
+        let mut next = job.clone();
+        next.end_action = action;
+        self.store.save(&next)?;
+        *job = next;
+        Ok(())
+    }
+
+    fn process_plans(&self, state: &mut Inner) -> Result<Settings> {
+        let settings = self.store.settings()?;
+        let time = crate::now();
+        let mut starts = HashSet::new();
+        let mut stops = HashSet::new();
+        for (name, options) in &settings.queue_options {
+            if let Some(plan) = &options.schedule {
+                if plan.enabled && !plan.finished {
+                    if plan.stop_at.is_some_and(|t| time >= t) {
+                        stops.insert(name.clone());
+                    } else if !plan.started && time >= plan.start_at {
+                        starts.insert(name.clone());
+                    }
+                }
+            }
+        }
+        if starts.is_empty() && stops.is_empty() {
+            return Ok(settings);
+        }
+        self.store.update_settings(|current| {
+            for name in &starts {
+                if let Some(plan) = current
+                    .queue_options
+                    .get_mut(name)
+                    .and_then(|o| o.schedule.as_mut())
+                {
+                    plan.started = true;
+                }
+                current.paused_queues.retain(|q| q != name);
+            }
+            for name in &stops {
+                if let Some(plan) = current
+                    .queue_options
+                    .get_mut(name)
+                    .and_then(|o| o.schedule.as_mut())
+                {
+                    plan.finished = true;
+                }
+            }
+        })?;
+        let mut changed = Vec::new();
+        for job in &state.jobs {
+            let mut next = job.clone();
+            if stops.contains(&job.queue) && state.active.contains_key(&job.id) {
+                next.status = Status::Pausing;
+                next.speed = 0;
+                if job.pause_reason != Some(PauseReason::Manual) {
+                    next.pause_reason = Some(PauseReason::Schedule);
+                }
+            } else if starts.contains(&job.queue)
+                && job.status == Status::Paused
+                && matches!(
+                    job.pause_reason,
+                    Some(PauseReason::Queue | PauseReason::Schedule)
+                )
+            {
+                next.status = if job.start_at.is_some_and(|t| t > time) {
+                    Status::Scheduled
+                } else {
+                    Status::Queued
+                };
+                next.pause_reason = None;
+            } else {
+                continue;
+            }
+            changed.push(next);
+        }
+        self.store.save_many(&changed)?;
+        for next in changed {
+            if next.status == Status::Pausing {
+                if let Some(token) = state.active.get(&next.id) {
+                    token.cancel();
+                }
+            }
+            if let Some(job) = state.jobs.iter_mut().find(|j| j.id == next.id) {
+                *job = next;
+            }
+        }
+        self.store.settings()
+    }
+
+    pub async fn save_queue_options(
+        self: &Arc<Self>,
+        queue: String,
+        mut options: QueueOptions,
+    ) -> Result<()> {
+        options.validate()?;
+        let manager = self.clone();
+        tokio::spawn(async move {
+            let _serial = manager.changes.lock().await;
+            if !manager.queue_names()?.contains(&queue) {
+                bail!("Queue not found");
+            }
+            let previous = manager
+                .settings()?
+                .queue_options
+                .get(&queue)
+                .cloned()
+                .unwrap_or_default();
+            if let Some(plan) = &mut options.schedule {
+                if let Some(old) = previous.schedule.as_ref().filter(|old| {
+                    old.enabled == plan.enabled
+                        && old.start_at == plan.start_at
+                        && old.stop_at == plan.stop_at
+                }) {
+                    plan.started = old.started;
+                    plan.finished = old.finished;
+                } else {
+                    plan.started = false;
+                    plan.finished = false;
+                    if plan.enabled && plan.start_at <= crate::now() {
+                        bail!("Choose a future queue start time");
+                    }
+                }
+            }
+            manager.changing.store(true, Ordering::SeqCst);
+            let _gate = ChangeGate(&manager.changing);
+            if !options.permits_start(crate::now()) {
+                let ids = manager
+                    .inner
+                    .lock()
+                    .await
+                    .jobs
+                    .iter()
+                    .filter(|j| j.queue == queue)
+                    .map(|j| j.id.clone())
+                    .collect();
+                let running = manager.checkpoint(&ids).await?;
+                let mut state = manager.inner.lock().await;
+                let mut changed = Vec::new();
+                for job in state
+                    .jobs
+                    .iter()
+                    .filter(|j| running.contains(&j.id) && j.status == Status::Paused)
+                {
+                    let mut next = job.clone();
+                    next.pause_reason = Some(PauseReason::Schedule);
+                    changed.push(next);
+                }
+                manager.store.save_many(&changed)?;
+                for next in changed {
+                    if let Some(job) = state.jobs.iter_mut().find(|j| j.id == next.id) {
+                        *job = next;
+                    }
+                }
+            }
+            manager.store.update_settings(|settings| {
+                settings.queue_options.insert(queue, options);
+            })?;
+            Ok::<_, anyhow::Error>(())
+        })
+        .await
+        .context("Queue settings update stopped unexpectedly")?
+    }
+
+    pub async fn start_queue(&self, queue: &str) -> Result<()> {
+        let _serial = self.changes.lock().await;
+        let names = self.queue_names()?;
+        if !names.iter().any(|q| q == queue) {
+            bail!("Queue not found");
+        }
+        let mut state = self.inner.lock().await;
+        if state
+            .jobs
+            .iter()
+            .any(|j| j.queue == queue && state.active.get(&j.id).is_some_and(|t| t.is_cancelled()))
+        {
+            bail!("Wait for pause checkpoints before starting the queue");
+        }
+        self.store.update_settings(|settings| {
+            if settings.downloads_paused {
+                for name in &names {
+                    if name != queue && !settings.paused_queues.contains(name) {
+                        settings.paused_queues.push(name.clone());
+                    }
+                }
+                settings.downloads_paused = false;
+            }
+            settings.paused_queues.retain(|q| q != queue);
+            if let Some(plan) = settings
+                .queue_options
+                .get_mut(queue)
+                .and_then(|o| o.schedule.as_mut())
+            {
+                plan.enabled = false;
+            }
+        })?;
+        let changed: Vec<_> = state
+            .jobs
+            .iter()
+            .filter(|j| {
+                j.queue == queue
+                    && j.status == Status::Paused
+                    && matches!(
+                        j.pause_reason,
+                        Some(PauseReason::Queue | PauseReason::Schedule)
+                    )
+            })
+            .map(|j| {
+                let mut next = j.clone();
+                next.status = if next.start_at.is_some_and(|t| t > crate::now()) {
+                    Status::Scheduled
+                } else {
+                    Status::Queued
+                };
+                next.pause_reason = None;
+                next
+            })
+            .collect();
+        self.store.save_many(&changed)?;
+        for next in changed {
+            if let Some(job) = state.jobs.iter_mut().find(|j| j.id == next.id) {
+                *job = next;
+            }
+        }
+        Ok(())
     }
 
     async fn checkpoint(&self, ids: &HashSet<String>) -> Result<HashSet<String>> {
@@ -505,13 +824,25 @@ impl Manager {
     fn resume_edited(&self, jobs: &mut [Download], running: &HashSet<String>) -> Result<()> {
         let settings = self.store.settings()?;
         for job in jobs {
-            if running.contains(&job.id)
-                && job.status == Status::Paused
-                && !settings.downloads_paused
-                && !settings.paused_queues.contains(&job.queue)
-                && !self.suspended.load(Ordering::SeqCst)
-            {
-                job.status = Status::Queued;
+            if running.contains(&job.id) && job.status == Status::Paused {
+                let allowed = settings
+                    .queue_options
+                    .get(&job.queue)
+                    .is_none_or(|o| o.permits_start(crate::now()));
+                if !settings.downloads_paused
+                    && !settings.paused_queues.contains(&job.queue)
+                    && !self.suspended.load(Ordering::SeqCst)
+                    && allowed
+                {
+                    job.status = Status::Queued;
+                    job.pause_reason = None;
+                } else {
+                    job.pause_reason = Some(if allowed {
+                        PauseReason::Queue
+                    } else {
+                        PauseReason::Schedule
+                    });
+                }
             }
         }
         Ok(())
@@ -732,6 +1063,90 @@ impl Manager {
 }
 
 struct ChangeGate<'a>(&'a AtomicBool);
+
+fn queue_candidates(
+    state: &Inner,
+    settings: &Settings,
+    available: usize,
+    time: u64,
+) -> Vec<String> {
+    if settings.downloads_paused {
+        return Vec::new();
+    }
+    let mut queues: Vec<_> = state.jobs.iter().map(|j| j.queue.clone()).collect();
+    queues.sort();
+    queues.dedup();
+    let mut candidates = Vec::new();
+    for queue in queues {
+        if settings.paused_queues.contains(&queue) {
+            continue;
+        }
+        let options = settings
+            .queue_options
+            .get(&queue)
+            .cloned()
+            .unwrap_or_default();
+        if !options.permits_start(time) {
+            continue;
+        }
+        let active = state
+            .jobs
+            .iter()
+            .filter(|j| j.queue == queue && state.active.contains_key(&j.id))
+            .count();
+        let slots = options
+            .max_downloads
+            .unwrap_or(settings.max_downloads)
+            .saturating_sub(active);
+        let mut jobs: Vec<_> = state
+            .jobs
+            .iter()
+            .enumerate()
+            .filter(|(_, j)| {
+                j.queue == queue
+                    && matches!(j.status, Status::Queued | Status::Scheduled)
+                    && j.start_at.is_none_or(|t| t <= time)
+                    && !state.active.contains_key(&j.id)
+            })
+            .collect();
+        jobs.sort_by(|(ia, a), (ib, b)| match options.order {
+            QueueOrder::Oldest => a.created_at.cmp(&b.created_at).then(ia.cmp(ib)),
+            QueueOrder::Newest => b.created_at.cmp(&a.created_at).then(ib.cmp(ia)),
+            QueueOrder::Name => a
+                .filename
+                .to_lowercase()
+                .cmp(&b.filename.to_lowercase())
+                .then(ia.cmp(ib)),
+            QueueOrder::Size => a
+                .total
+                .unwrap_or(u64::MAX)
+                .cmp(&b.total.unwrap_or(u64::MAX))
+                .then(ia.cmp(ib)),
+        });
+        candidates.push(
+            jobs.into_iter()
+                .take(slots)
+                .map(|(_, j)| j.id.clone())
+                .collect::<std::collections::VecDeque<_>>(),
+        );
+    }
+    let mut result = Vec::new();
+    while result.len() < available {
+        let before = result.len();
+        for queue in &mut candidates {
+            if result.len() >= available {
+                break;
+            }
+            if let Some(id) = queue.pop_front() {
+                result.push(id);
+            }
+        }
+        if before == result.len() {
+            break;
+        }
+    }
+    result
+}
 impl Drop for ChangeGate<'_> {
     fn drop(&mut self) {
         self.0.store(false, Ordering::SeqCst);

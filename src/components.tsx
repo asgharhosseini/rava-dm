@@ -1,3 +1,4 @@
+import { EndActionOptions } from "./EndActions";
 import {
   useEffect,
   useMemo,
@@ -506,6 +507,19 @@ export function SettingsView({
             />
             {t("rememberLastQueue")}
           </label>
+          <label htmlFor="naming-mode">{t("namingMode")}</label>
+          <select
+            id="naming-mode"
+            value={form.naming_mode || "smart"}
+            onChange={(e) =>
+              field("naming_mode", e.target.value as Settings["naming_mode"])
+            }
+          >
+            <option value="smart">{t("namingSmart")}</option>
+            <option value="original">{t("namingOriginal")}</option>
+            <option value="page_title">{t("namingPageTitle")}</option>
+          </select>
+          <p className="field-hint">{t("namingHint")}</p>
         </section>
         <section className="settings-section">
           <h2>{t("transfers")}</h2>
@@ -560,6 +574,40 @@ export function SettingsView({
           <p className="field-hint">{t("proxyHint")}</p>
         </section>
         <section className="settings-section">
+          <h2>{t("endActionTitle")}</h2>
+          <label htmlFor="default-end-action">{t("afterDownload")}</label>
+          <select
+            id="default-end-action"
+            value={form.download_end_action || "none"}
+            onChange={(e) =>
+              field(
+                "download_end_action",
+                e.target.value as Settings["download_end_action"],
+              )
+            }
+          >
+            <EndActionOptions t={t} />
+          </select>
+          <label htmlFor="end-action-delay">{t("endActionDelay")}</label>
+          <input
+            id="end-action-delay"
+            type="number"
+            min="15"
+            max="3600"
+            required
+            value={form.end_action_delay ?? 60}
+            onChange={(e) => field("end_action_delay", Number(e.target.value))}
+          />
+          <p className="field-hint">{t("endActionHint")}</p>
+          <button
+            type="button"
+            className="button secondary compact"
+            onClick={onManageQueues}
+          >
+            {t("manageQueues")}
+          </button>
+        </section>
+        <section className="settings-section">
           <h2>{t("notifications")}</h2>
           <label className="checkbox-row">
             <input
@@ -572,6 +620,25 @@ export function SettingsView({
             {t("showCompletion")}
           </label>
           <p className="field-hint">{t("completionPreferenceHint")}</p>
+          <h2>{t("progressWindowSettings")}</h2>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={form.progress_auto_open !== false}
+              onChange={(e) => field("progress_auto_open", e.target.checked)}
+            />
+            {t("autoProgressWindow")}
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={Boolean(form.progress_always_on_top)}
+              onChange={(e) =>
+                field("progress_always_on_top", e.target.checked)
+              }
+            />
+            {t("defaultAlwaysOnTop")}
+          </label>
         </section>
         <section className="settings-section">
           <h2>{t("appearance")}</h2>
@@ -867,6 +934,8 @@ export function DetailDialog({
   settings,
   queues,
   online,
+  standalone = false,
+  detailsOnly = false,
 }: {
   job: Download;
   t: T;
@@ -876,168 +945,174 @@ export function DetailDialog({
   settings: Settings;
   queues: string[];
   online: boolean;
+  standalone?: boolean;
+  detailsOnly?: boolean;
 }) {
   const [newUrl, setNewUrl] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
-  return (
-    <Modal
-      title={t(job.status === "completed" ? "details" : "transferProgress")}
-      onClose={onClose}
-      t={t}
-    >
-      <div className="detail-body">
-        <div className="detail-title">
-          <span className="file-icon large">
-            <ArrowDownToLine size={26} />
-          </span>
-          <div>
-            <h3 dir="auto">{job.filename}</h3>
-            <span>{hostname(job.url)}</span>
-          </div>
-        </div>
-        <TransferPanel
-          job={job}
-          settings={settings}
-          queues={queues}
-          t={t}
-          refresh={refresh}
-          online={online}
-        />
-        <dl className="detail-list">
-          <div>
-            <dt>{t("source")}</dt>
-            <dd className="wrap-url" dir="ltr">
-              {job.url}
-            </dd>
-          </div>
-          <div>
-            <dt>{t("location")}</dt>
-            <dd dir="ltr">{job.directory}</dd>
-          </div>
-          <div>
-            <dt>{t("size")}</dt>
-            <dd dir="ltr">
-              {bytes(job.downloaded)} / {bytes(job.total)}
-            </dd>
-          </div>
-          <div>
-            <dt>{t("created")}</dt>
-            <dd>{new Date(job.created_at * 1000).toLocaleString()}</dd>
-          </div>
-          <div>
-            <dt>{t("remaining")}</dt>
-            <dd>{remaining(job)}</dd>
-          </div>
-          <div>
-            <dt>{t("resumable")}</dt>
-            <dd>
-              {t(job.total === null ? "unknown" : job.resumable ? "yes" : "no")}
-            </dd>
-          </div>
-          {job.start_at && (
+  const content = (
+    <div className="detail-body">
+      {!detailsOnly && (
+        <>
+          <div className="detail-title">
+            <span className="file-icon large">
+              <ArrowDownToLine size={26} />
+            </span>
             <div>
-              <dt>{t("schedule")}</dt>
-              <dd>{new Date(job.start_at * 1000).toLocaleString()}</dd>
-            </div>
-          )}
-        </dl>
-        {job.segments.length > 0 && (
-          <div className="segment-section">
-            <label>
-              {t("segments")}{" "}
-              <span>
-                {job.segments.filter((s) => s.complete).length}/
-                {job.segments.length}
-              </span>
-            </label>
-            <div className="segment-grid">
-              {job.segments.map((segment) => (
-                <span
-                  title={`${segment.index + 1}: ${bytes(segment.downloaded)}`}
-                  key={segment.index}
-                  className={
-                    segment.complete
-                      ? "done"
-                      : segment.downloaded > 0
-                        ? "partial"
-                        : ""
-                  }
-                />
-              ))}
+              <h3 dir="auto">{job.filename}</h3>
+              <span>{hostname(job.url)}</span>
             </div>
           </div>
-        )}
-        {job.error && (
-          <p role="alert" className="form-error">
-            {job.error}
-          </p>
-        )}
-        <div className="hash-section">
-          <label>
-            {t("integrity")}
-            {job.sha256 && (
-              <button
-                className="icon-button"
-                aria-label={t("copy")}
-                onClick={() =>
-                  run(async () => {
-                    await navigator.clipboard.writeText(job.sha256!);
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 2000);
-                  })
-                }
-              >
-                {copied ? <Check size={15} /> : <Copy size={15} />}
-              </button>
-            )}
-          </label>
-          <p className="hash" dir="ltr">
-            {job.sha256 ?? t("hashPending")}
-          </p>
+          <TransferPanel
+            job={job}
+            settings={settings}
+            queues={queues}
+            t={t}
+            refresh={refresh}
+            online={online}
+          />
+        </>
+      )}
+      <dl className="detail-list">
+        <div>
+          <dt>{t("source")}</dt>
+          <dd className="wrap-url" dir="ltr">
+            {job.url}
+          </dd>
         </div>
-        {!["completed", "downloading", "pausing"].includes(job.status) && (
-          <details className="advanced">
-            <summary>
-              <Link2 size={16} />
-              {t("replaceLink")}
-              <ChevronDown size={16} />
-            </summary>
-            <p className="field-hint">{t("replaceLinkText")}</p>
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                setError("");
-                try {
-                  parseUrls(newUrl);
-                  await api.replaceUrl(job.id, newUrl.trim());
-                  setNewUrl("");
-                  refresh();
-                } catch (e) {
-                  setError(String(e));
+        <div>
+          <dt>{t("location")}</dt>
+          <dd dir="ltr">{job.directory}</dd>
+        </div>
+        <div>
+          <dt>{t("size")}</dt>
+          <dd dir="ltr">
+            {bytes(job.downloaded)} / {bytes(job.total)}
+          </dd>
+        </div>
+        <div>
+          <dt>{t("created")}</dt>
+          <dd>
+            {new Date(job.created_at * 1000).toLocaleString(settings.language)}
+          </dd>
+        </div>
+        <div>
+          <dt>{t("remaining")}</dt>
+          <dd>{remaining(job)}</dd>
+        </div>
+        <div>
+          <dt>{t("resumable")}</dt>
+          <dd>
+            {t(job.total === null ? "unknown" : job.resumable ? "yes" : "no")}
+          </dd>
+        </div>
+        {job.start_at && (
+          <div>
+            <dt>{t("schedule")}</dt>
+            <dd>
+              {new Date(job.start_at * 1000).toLocaleString(settings.language)}
+            </dd>
+          </div>
+        )}
+      </dl>
+      {job.segments.length > 0 && (
+        <div className="segment-section">
+          <label>
+            {t("segments")}{" "}
+            <span>
+              {job.segments.filter((s) => s.complete).length}/
+              {job.segments.length}
+            </span>
+          </label>
+          <div className="segment-grid">
+            {job.segments.map((segment) => (
+              <span
+                title={`${segment.index + 1}: ${bytes(segment.downloaded)}`}
+                key={segment.index}
+                className={
+                  segment.complete
+                    ? "done"
+                    : segment.downloaded > 0
+                      ? "partial"
+                      : ""
                 }
-              }}
-            >
-              <label htmlFor="replace-url">{t("newUrl")}</label>
-              <input
-                id="replace-url"
-                dir="ltr"
-                type="url"
-                required
-                value={newUrl}
-                onChange={(e) => setNewUrl(e.target.value)}
               />
-              <button className="button secondary compact">
-                {t("updateLink")}
-              </button>
-            </form>
-          </details>
-        )}
-        {error && (
-          <p role="alert" className="form-error">
-            {error}
-          </p>
-        )}
+            ))}
+          </div>
+        </div>
+      )}
+      {job.error && (
+        <p role="alert" className="form-error">
+          {job.error}
+        </p>
+      )}
+      <div className="hash-section">
+        <label>
+          {t("integrity")}
+          {job.sha256 && (
+            <button
+              className="icon-button"
+              aria-label={t("copy")}
+              onClick={() =>
+                run(async () => {
+                  await navigator.clipboard.writeText(job.sha256!);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 2000);
+                })
+              }
+            >
+              {copied ? <Check size={15} /> : <Copy size={15} />}
+            </button>
+          )}
+        </label>
+        <p className="hash" dir="ltr">
+          {job.sha256 ?? t("hashPending")}
+        </p>
+      </div>
+      {!["completed", "downloading", "pausing"].includes(job.status) && (
+        <details className="advanced">
+          <summary>
+            <Link2 size={16} />
+            {t("replaceLink")}
+            <ChevronDown size={16} />
+          </summary>
+          <p className="field-hint">{t("replaceLinkText")}</p>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setError("");
+              try {
+                parseUrls(newUrl);
+                await api.replaceUrl(job.id, newUrl.trim());
+                setNewUrl("");
+                refresh();
+              } catch (e) {
+                setError(String(e));
+              }
+            }}
+          >
+            <label htmlFor="replace-url">{t("newUrl")}</label>
+            <input
+              id="replace-url"
+              dir="ltr"
+              type="url"
+              required
+              value={newUrl}
+              onChange={(e) => setNewUrl(e.target.value)}
+            />
+            <button className="button secondary compact">
+              {t("updateLink")}
+            </button>
+          </form>
+        </details>
+      )}
+      {error && (
+        <p role="alert" className="form-error">
+          {error}
+        </p>
+      )}
+      {!detailsOnly && (
         <footer className="modal-footer">
           {job.status === "completed" && (
             <>
@@ -1066,7 +1141,18 @@ export function DetailDialog({
             {t("openFolder")}
           </button>
         </footer>
-      </div>
+      )}
+    </div>
+  );
+  return standalone ? (
+    content
+  ) : (
+    <Modal
+      title={t(job.status === "completed" ? "details" : "transferProgress")}
+      onClose={onClose}
+      t={t}
+    >
+      {content}
     </Modal>
   );
 }

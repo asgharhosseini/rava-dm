@@ -6,6 +6,19 @@ export type Status =
   | "paused"
   | "completed"
   | "failed";
+export type EndAction = "none" | "quit" | "sleep" | "shutdown";
+export interface EndNotice {
+  event: {
+    id: string;
+    download_id: string;
+    queue: string;
+    name: string;
+    source: "download" | "queue";
+    action: EndAction;
+  };
+  execute_at: number | null;
+  error: string | null;
+}
 export interface Segment {
   index: number;
   start: number;
@@ -39,6 +52,8 @@ export interface Download {
   connection_limit?: number | null;
   speed_limit_kib?: number | null;
   media?: { kind: "split" | "hls" | "dash"; audio_url?: string | null } | null;
+  pause_reason?: "manual" | "queue" | "schedule" | "interrupted" | null;
+  end_action?: EndAction | null;
 }
 export interface Settings {
   download_dir: string;
@@ -57,11 +72,33 @@ export interface Settings {
   show_completion_dialogs?: boolean;
   default_queue?: string;
   remember_last_queue?: boolean;
+  naming_mode?: "smart" | "original" | "page_title";
+  progress_auto_open?: boolean;
+  progress_always_on_top?: boolean;
+  queue_options?: Record<string, QueueOptions>;
+  download_end_action?: EndAction;
+  end_action_delay?: number;
+}
+export interface QueueOptions {
+  end_action?: EndAction;
+  max_downloads: number | null;
+  order: "oldest" | "newest" | "name" | "size";
+  schedule: {
+    enabled: boolean;
+    start_at: number;
+    stop_at: number | null;
+    started?: boolean;
+    finished?: boolean;
+  } | null;
 }
 export interface AddRequest {
+  end_action?: EndAction | null;
   media?: { kind: "split" | "hls" | "dash"; audio_url?: string };
   url: string;
   filename?: string;
+  filename_is_suggestion?: boolean;
+  page_title?: string;
+  media_title?: string;
   directory?: string;
   queue?: string;
   start_at?: number;
@@ -98,6 +135,7 @@ export interface DestinationCheck {
   exists: boolean;
 }
 export interface Snapshot {
+  end_action?: EndNotice | null;
   downloads: Download[];
   settings: Settings;
   version: string;

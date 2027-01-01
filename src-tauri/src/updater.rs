@@ -10,6 +10,14 @@ pub struct Updates {
     pending: Mutex<Option<Update>>,
     running: Mutex<Option<CancellationToken>>,
 }
+impl Updates {
+    pub fn is_running(&self) -> bool {
+        self.running
+            .lock()
+            .map(|value| value.is_some())
+            .unwrap_or(true)
+    }
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

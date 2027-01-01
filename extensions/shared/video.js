@@ -285,6 +285,11 @@
           url: select.value,
           media,
           title: document.title,
+          mediaTitle:
+            video.getAttribute("title") ||
+            video.getAttribute("aria-label") ||
+            document.querySelector('meta[property="og:title"]')?.content ||
+            document.title,
         });
         status.textContent = `Review and confirm this download in Rava: ${result.filename}`;
       } catch (error) {

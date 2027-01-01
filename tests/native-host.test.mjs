@@ -104,6 +104,9 @@ test("native JSON framing and storage preserve opaque URL bytes and browser cont
     filename: "owned.bin",
     referer: "https://page.example.test/watch?v=fixture",
     user_agent: "Rava-Owned-Native-Fixture/1.0",
+    page_title: "عنوان صفحهٔ آزمایشی",
+    media_title: "Owned video fixture",
+    filename_is_suggestion: true,
   };
   const result = await send([request]);
   assert.equal(result.responses[0].ok, true);
@@ -117,6 +120,9 @@ test("native JSON framing and storage preserve opaque URL bytes and browser cont
     assert.equal(item.request.url, request.url);
     assert.equal(item.request.referer, request.referer);
     assert.equal(item.request.user_agent, request.user_agent);
+    assert.equal(item.request.page_title, request.page_title);
+    assert.equal(item.request.media_title, request.media_title);
+    assert.equal(item.request.filename_is_suggestion, true);
     assert.equal(item.state, "awaiting");
     assert.equal(
       db.prepare("SELECT count(*) AS count FROM downloads").get().count,

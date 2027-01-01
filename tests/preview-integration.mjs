@@ -10,16 +10,23 @@ import path from "node:path";
 if (process.platform !== "win32")
   throw Error("This installed-host harness requires Windows.");
 await mkdir(".local", { recursive: true });
-await mkdir("docs/qa", { recursive: true });
+const qa = process.env.RAVA_QA_OUTPUT_DIR || "docs/qa";
+await mkdir(qa, { recursive: true });
 const appVersion = JSON.parse(await readFile("package.json", "utf8")).version;
 const root = await mkdtemp(path.resolve(".local/preview-integration-"));
 const dataRoot = path.join(root, "data");
 await mkdir(dataRoot);
+// Browser setup is tested separately. Do not let its first-launch modal compete
+// with download confirmation in this isolated integration profile.
+await writeFile(
+  path.join(dataRoot, "chrome-setup.json"),
+  JSON.stringify({ decision: "never", next_prompt: 0, prepared: false }),
+);
 const id = JSON.parse(await readFile("extensions/identity.json", "utf8"))
   .chromium.id;
 const host = "io.github.asgharhosseini.rava.previewtest";
 const key = "HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\" + host;
-const binaries = path.resolve("target/release");
+const binaries = path.resolve(process.env.RAVA_BIN_DIR || "target/release");
 const env = { ...process.env, RAVA_DATA_DIR: dataRoot };
 await writeFile(
   path.join(dataRoot, "native-host.json"),
@@ -322,6 +329,21 @@ try {
   report.checks.push(
     "Video button opens real desktop review; choosing queue keeps it paused",
   );
+  // Finish the first file's explicit completion flow before requesting another
+  // review, just as a user would. Download reviews never cover another dialog.
+  const completed = desktop.getByRole("dialog", {
+    name: "Download complete",
+    exact: true,
+  });
+  await completed.waitFor();
+  await completed
+    .getByLabel("Do not show this dialog again", { exact: true })
+    .check();
+  await completed
+    .locator(".modal-footer")
+    .getByRole("button", { name: "Close", exact: true })
+    .click();
+  await completed.waitFor({ state: "hidden" });
   await page.getByRole("link", { name: "captured file", exact: true }).click();
   await desktop
     .getByRole("heading", { name: "Review download", exact: true })
@@ -345,7 +367,7 @@ try {
     .getByLabel("Remember this exact folder for next downloads")
     .check();
   await desktop.screenshot({
-    path: `docs/qa/browser-capture-review-${appVersion}.png`,
+    path: `${qa}/browser-capture-review-${appVersion}.png`,
     animations: "disabled",
   });
   await desktop
@@ -464,10 +486,29 @@ try {
   assert.equal(result.pending.length, 0);
   report.passed = true;
   await writeFile(
-    `docs/qa/preview-integration-result-${report.extensionVersion}.json`,
+    `${qa}/preview-integration-result-${report.extensionVersion}.json`,
     JSON.stringify(report, null, 2) + "\n",
   );
   console.log(JSON.stringify(report, null, 2));
+} catch (error) {
+  for (const [index, testPage] of (
+    browser?.contexts()[0]?.pages() || []
+  ).entries()) {
+    if (!testPage.isClosed()) {
+      await testPage
+        .screenshot({ path: `${qa}/preview-failure-desktop-${index}.png` })
+        .catch(() => {});
+      console.error(
+        (
+          await testPage
+            .locator("body")
+            .innerText()
+            .catch(() => "")
+        ).slice(-2500),
+      );
+    }
+  }
+  throw error;
 } finally {
   await context?.close();
   await browser?.close().catch(() => {});

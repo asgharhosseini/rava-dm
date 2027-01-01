@@ -1,0 +1,87 @@
+{
+  "contract": "../../smart-downloads-design.md — smart filenames, independent compact native windows, queue plans and optional cancellable completion actions.",
+  "targetViewports": [
+    "1365x900",
+    "820x720",
+    "390x844",
+    "460x430",
+    "390x430",
+    "440x280"
+  ],
+  "accessibility": {
+    "status": "pass",
+    "evidence": "Accessible labeled forms, tab/tabpanel linkage, retained tab edits, Home/End and LTR/RTL arrow focus, Escape cancellation and initially focused Cancel were tested. Existing modal trap/restoration, contrast and reduced-motion cases passed in the 31-test suite."
+  },
+  "responsive": {
+    "status": "pass",
+    "evidence": "Rendered desktop/light and Persian/dark RTL at listed sizes. 460x430 Progress has no vertical content overflow; long settings scroll internally; compact Persian and warning bounds fit."
+  },
+  "contentStates": {
+    "loading": {
+      "status": "pass",
+      "evidence": "Delayed snapshot, offline retention and recovery tested; standalone polling shows connection state without mounting workspace dialogs."
+    },
+    "empty": {
+      "status": "pass",
+      "evidence": "Empty workspace, empty queue and missing standalone job tested; missing jobs show an actionable error."
+    },
+    "error": {
+      "status": "pass",
+      "evidence": "Offline engine, missing completed files, invalid input and synthetic OS permission failure retain cancellable controls; no automatic power retry."
+    },
+    "partial": {
+      "status": "pass",
+      "evidence": "Unknown-size transfers remain indeterminate; partial intake and hidden selected queue moves retain review/control boundaries."
+    },
+    "success": {
+      "status": "pass",
+      "evidence": "31 UI tests passed, including title-suggestion/manual-edit precedence, queue profile persistence, compact tabs and end-action controls. Native tests are recorded separately."
+    },
+    "permission": {
+      "status": "pass",
+      "evidence": "Browser preview cannot use desktop-only actions. Power preferences default None; only mock/virtual-clock command specifications and a native Quit warning cancelled before execution are used for QA. No real Sleep/shutdown runs."
+    }
+  },
+  "renderedEvidence": [
+    {
+      "viewport": "1365x900",
+      "artifact": "queue-management-1365.png",
+      "observation": "Queue summaries, selected Start/Pause/Resume and protected main queue; synthetic mocked bridge."
+    },
+    {
+      "viewport": "1365x900",
+      "artifact": "queue-settings-1365.png",
+      "observation": "Queue concurrency, order, completion action and one-time start/stop plan, synthetic UI fixture."
+    },
+    {
+      "viewport": "820x720",
+      "artifact": "native-progress-persian-820-720.png",
+      "observation": "Persian dark standalone progress, labeled real-control layout using mocked engine data."
+    },
+    {
+      "viewport": "390x844",
+      "artifact": "native-progress-persian-390-844.png",
+      "observation": "Persian dark narrow window: wrapping labels and no horizontal overflow."
+    },
+    {
+      "viewport": "460x430",
+      "artifact": "compact-progress-460.png",
+      "observation": "Compact Progress tab fits without content scrolling; persistent Close does not stop downloads."
+    },
+    {
+      "viewport": "460x430",
+      "artifact": "compact-settings-460.png",
+      "observation": "Settings tab scrolls internally and retains unsaved transfer-limit edits across tabs."
+    },
+    {
+      "viewport": "390x430",
+      "artifact": "native-progress-persian-390-430.png",
+      "observation": "Compact Persian dark RTL view, roving tabs and reversed arrow navigation verified."
+    },
+    {
+      "viewport": "440x280",
+      "artifact": "completion-action-persian-440.png",
+      "observation": "Synthetic shutdown warning shows countdown with Cancel focused; no power command executes."
+    }
+  ]
+}

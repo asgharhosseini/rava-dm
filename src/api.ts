@@ -23,6 +23,11 @@ export const api = {
   extensionSetupOpen: (target: "chrome" | "folder") =>
     invoke<void>("extension_setup_open", { target }),
   snapshot: () => invoke<Snapshot>("snapshot"),
+  cancelEndAction: () => invoke<void>("cancel_end_action"),
+  setDownloadEndAction: (
+    id: string,
+    action: import("./types").EndAction | null,
+  ) => invoke<void>("set_download_end_action", { id, action }),
   add: (request: AddRequest) => invoke<Intake>("add_download", { request }),
   preview: (request: AddRequest) =>
     invoke<PreviewInfo>("preview_download", { request }),
@@ -43,6 +48,13 @@ export const api = {
     invoke<void>("control_download", { id, action }),
   controlQueue: (queue: string | null, paused: boolean) =>
     invoke<void>("control_queue", { queue, paused }),
+  startQueue: (queue: string) => invoke<void>("start_queue", { queue }),
+  saveQueueOptions: (queue: string, options: import("./types").QueueOptions) =>
+    invoke<void>("save_queue_options", { queue, options }),
+  openProgress: (id: string) => invoke<void>("open_progress_window", { id }),
+  closeProgress: () => invoke<void>("close_progress_window"),
+  progressOnTop: (value: boolean) =>
+    invoke<void>("set_progress_window_on_top", { value }),
   retryFailed: (queue: string | null) =>
     invoke<number>("retry_failed", { queue }),
   clearCompleted: (ids: string[]) => invoke<number>("clear_completed", { ids }),

@@ -34,6 +34,7 @@ impl Store {
             CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS intake (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS completion_notices (id TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS end_actions (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
             PRAGMA user_version=1;")?;
         Ok(Self {
             connection: Mutex::new(connection),
@@ -154,6 +155,9 @@ impl Store {
                 [&job.id],
             )?;
         }
+        if job.status == Status::Completed {
+            crate::post_actions::record(&tx, job, &settings)?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -266,32 +270,7 @@ pub(crate) fn enqueue_in(
     {
         bail!("This URL is already in your downloads");
     }
-    let original = job.filename.clone();
-    let path = Path::new(&original);
-    let stem = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("download");
-    let suffix = path
-        .extension()
-        .and_then(|s| s.to_str())
-        .map(|s| format!(".{s}"))
-        .unwrap_or_default();
-    for n in 0..10000 {
-        if n > 0 {
-            job.filename = format!("{stem} ({n}){suffix}");
-        }
-        if !job.directory.join(&job.filename).exists()
-            && !existing
-                .iter()
-                .any(|d| d.directory == job.directory && d.filename == job.filename)
-        {
-            break;
-        }
-        if n == 9999 {
-            bail!("Cannot find an available filename");
-        }
-    }
+    job.filename = crate::available_filename(&job.directory, &job.filename, &existing)?;
     conn.execute(
         "INSERT INTO downloads(id,payload) VALUES(?1,?2)",
         params![job.id, serde_json::to_string(&job)?],

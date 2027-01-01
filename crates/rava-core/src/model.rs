@@ -65,6 +65,10 @@ pub struct Download {
     pub speed_limit_kib: Option<u64>,
     #[serde(default)]
     pub media: Option<MediaRequest>,
+    #[serde(default)]
+    pub pause_reason: Option<PauseReason>,
+    #[serde(default)]
+    pub end_action: Option<EndAction>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -86,6 +90,12 @@ pub struct Settings {
     pub show_completion_dialogs: bool,
     pub default_queue: String,
     pub remember_last_queue: bool,
+    pub naming_mode: NamingMode,
+    pub progress_auto_open: bool,
+    pub progress_always_on_top: bool,
+    pub queue_options: std::collections::BTreeMap<String, QueueOptions>,
+    pub download_end_action: EndAction,
+    pub end_action_delay: u64,
 }
 
 impl Default for Settings {
@@ -110,12 +120,28 @@ impl Default for Settings {
             show_completion_dialogs: true,
             default_queue: "Main queue".into(),
             remember_last_queue: true,
+            naming_mode: NamingMode::Smart,
+            progress_auto_open: true,
+            progress_always_on_top: false,
+            queue_options: Default::default(),
+            download_end_action: EndAction::None,
+            end_action_delay: 60,
         }
     }
 }
 
 impl Settings {
     pub fn validate(&self) -> Result<()> {
+        if !(15..=3600).contains(&self.end_action_delay) {
+            bail!("End-action countdown must be between 15 and 3600 seconds");
+        }
+        if self.queue_options.len() > 1000 {
+            bail!("Too many queue profiles");
+        }
+        for (name, options) in &self.queue_options {
+            queue_name(name)?;
+            options.validate()?;
+        }
         if !(1..=16).contains(&self.max_downloads) || !(1..=16).contains(&self.connections) {
             bail!("Concurrency must be between 1 and 16");
         }
@@ -186,10 +212,97 @@ pub enum QueueEdit {
     },
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NamingMode {
+    #[default]
+    Smart,
+    Original,
+    PageTitle,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EndAction {
+    #[default]
+    None,
+    Quit,
+    Sleep,
+    Shutdown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PauseReason {
+    Manual,
+    Queue,
+    Schedule,
+    Interrupted,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QueueOrder {
+    #[default]
+    Oldest,
+    Newest,
+    Name,
+    Size,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct QueueOptions {
+    pub max_downloads: Option<usize>,
+    pub order: QueueOrder,
+    pub schedule: Option<QueueSchedule>,
+    pub end_action: EndAction,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QueueSchedule {
+    pub enabled: bool,
+    pub start_at: u64,
+    pub stop_at: Option<u64>,
+    #[serde(default)]
+    pub started: bool,
+    #[serde(default)]
+    pub finished: bool,
+}
+
+impl QueueOptions {
+    pub fn validate(&self) -> Result<()> {
+        if self.max_downloads.is_some_and(|n| !(1..=16).contains(&n)) {
+            bail!("Queue concurrency must be between 1 and 16");
+        }
+        if let Some(s) = &self.schedule {
+            if s.start_at == 0
+                || s.start_at > 253402300799
+                || s.stop_at
+                    .is_some_and(|t| t <= s.start_at || t > 253402300799)
+            {
+                bail!("Choose a valid start time and a later stop time");
+            }
+        }
+        Ok(())
+    }
+    pub fn permits_start(&self, time: u64) -> bool {
+        self.schedule.as_ref().is_none_or(|s| {
+            !s.enabled || (!s.finished && time >= s.start_at && s.stop_at.is_none_or(|t| time < t))
+        })
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AddRequest {
     pub url: String,
     pub filename: Option<String>,
+    #[serde(default)]
+    pub filename_is_suggestion: bool,
+    pub page_title: Option<String>,
+    pub media_title: Option<String>,
+    pub end_action: Option<EndAction>,
     pub directory: Option<PathBuf>,
     pub queue: Option<String>,
     pub start_at: Option<u64>,
@@ -233,11 +346,24 @@ pub fn validate_url(value: &str) -> Result<Url> {
 }
 
 pub fn safe_filename(value: &str) -> String {
-    let mut budget = 180usize;
-    let cleaned: String = value
+    let extension = std::path::Path::new(value)
+        .extension()
+        .and_then(|v| v.to_str())
+        .filter(|v| v.len() <= 10 && !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric()));
+    let suffix = extension.map(|e| format!(".{e}")).unwrap_or_default();
+    let base = if suffix.is_empty() {
+        value
+    } else {
+        &value[..value.len() - suffix.len()]
+    };
+    let mut budget = 180usize.saturating_sub(suffix.len());
+    let cleaned: String = base
         .chars()
         .map(|c| {
-            if c.is_control() || "<>:\"/\\|?*".contains(c) {
+            if c.is_control()
+                || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+                || "<>:\"/\\|?*".contains(c)
+            {
                 '_'
             } else {
                 c
@@ -252,6 +378,7 @@ pub fn safe_filename(value: &str) -> String {
             }
         })
         .collect();
+    let cleaned = format!("{cleaned}{suffix}");
     let trimmed = cleaned.trim().trim_end_matches(['.', ' ']);
     let stem = trimmed.split('.').next().unwrap_or("").to_uppercase();
     if trimmed.is_empty()
@@ -281,6 +408,14 @@ pub fn category(filename: &str) -> &'static str {
 }
 
 pub fn make_download(request: AddRequest, settings: &Settings) -> Result<Download> {
+    if request
+        .page_title
+        .iter()
+        .chain(request.media_title.iter())
+        .any(|v| v.len() > 8192)
+    {
+        bail!("Page and media titles must be at most 8192 bytes");
+    }
     if let Some(media) = &request.media {
         match (media.kind, &media.audio_url) {
             (MediaKind::Split, Some(audio)) => {
@@ -314,21 +449,7 @@ pub fn make_download(request: AddRequest, settings: &Settings) -> Result<Downloa
     {
         bail!("SHA-256 must contain exactly 64 hexadecimal characters");
     }
-    let name = request
-        .filename
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| {
-            url.path_segments()
-                .and_then(|mut s| s.next_back())
-                .filter(|s| !s.is_empty())
-                .map(|s| {
-                    percent_encoding::percent_decode_str(s)
-                        .decode_utf8_lossy()
-                        .into_owned()
-                })
-                .unwrap_or_else(|| "download.bin".into())
-        });
-    let filename = safe_filename(&name);
+    let filename = crate::suggest_filename(&request, settings, None, None);
     if request.media.is_some()
         && !["mkv", "mp4"]
             .iter()
@@ -387,5 +508,10 @@ pub fn make_download(request: AddRequest, settings: &Settings) -> Result<Downloa
         connection_limit: request.connection_limit,
         speed_limit_kib: request.speed_limit_kib,
         media: request.media,
+        end_action: request.end_action,
+        pause_reason: request
+            .paused
+            .unwrap_or(false)
+            .then_some(PauseReason::Manual),
     })
 }

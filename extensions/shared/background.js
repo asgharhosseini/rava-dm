@@ -128,6 +128,13 @@ async function add(url, context = {}) {
     message.media = context.media;
   }
   if (context.filename) message.filename = context.filename;
+  if (support.capabilities?.includes("smart-names-v1")) {
+    if (context.filename) message.filename_is_suggestion = true;
+    if (typeof context.pageTitle === "string")
+      message.page_title = context.pageTitle.slice(0, 2000);
+    if (typeof context.mediaTitle === "string")
+      message.media_title = context.mediaTitle.slice(0, 2000);
+  }
   if (context.userAgent) message.user_agent = context.userAgent;
   if (validUrl(context.referer)) message.referer = context.referer;
   const result = await native(message);
@@ -207,7 +214,10 @@ browserApi.runtime.onInstalled.addListener(async () => {
 browserApi.contextMenus.onClicked.addListener(async (info, tab) => {
   try {
     if (info.menuItemId === "rava-link")
-      await add(info.linkUrl || info.srcUrl, { referer: info.pageUrl });
+      await add(info.linkUrl || info.srcUrl, {
+        referer: info.pageUrl,
+        pageTitle: tab?.title,
+      });
     else if (info.menuItemId === "rava-page" && tab?.id) {
       const links = await pageLinks(tab.id);
       await browserApi.storage.session.set({ discoveredLinks: links });
@@ -453,6 +463,8 @@ browserApi.runtime.onMessage.addListener((message, sender, respond) => {
               : "mp4";
         return add(message.url, {
           referer: sender.url,
+          pageTitle: sender.tab?.title || message.title,
+          mediaTitle: message.mediaTitle || message.title,
           media: selection,
           filename: `${title || "video"}${/^\d{3,5}p(?:\d{2,3})?$/.test(video?.label || "") ? ` - ${video.label}` : ""}.${ext}`,
           userAgent: navigator.userAgent,
@@ -465,8 +477,13 @@ browserApi.runtime.onMessage.addListener((message, sender, respond) => {
         return { ok: true, ...(await reattachVideos()) };
       case "ping":
         return native({ type: "ping" });
-      case "add":
-        return add(message.url);
+      case "add": {
+        const [tab] = await browserApi.tabs.query({
+          active: true,
+          currentWindow: true,
+        });
+        return add(message.url, { pageTitle: tab?.title });
+      }
       case "discover": {
         const [tab] = await browserApi.tabs.query({
           active: true,
@@ -512,8 +529,20 @@ browserApi.downloads.onCreated.addListener(async (item) => {
       expires_at: Math.floor(Date.now() / 1000) + 130,
     });
     await captureDownload(browserApi.downloads, item, async (current) => {
+      let page;
+      if (validUrl(current.referrer)) {
+        try {
+          page = (await browserApi.tabs.query({})).find(
+            (tab) => !tab.incognito && tab.url === current.referrer,
+          );
+        } catch {
+          /* Naming can use the original filename. */
+        }
+      }
       const ticket = await add(current.finalUrl || current.url, {
         referer: current.referrer,
+        pageTitle: page?.title,
+        filename: current.filename?.split(/[\\/]/).pop(),
         capture: true,
       });
       await saveHold(item.id, { id: ticket.id, expires_at: ticket.expires_at });

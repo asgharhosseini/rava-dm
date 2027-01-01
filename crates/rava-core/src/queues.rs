@@ -119,6 +119,9 @@ impl Store {
                         *entry = new_name.clone();
                     }
                 }
+                if let Some(options) = settings.queue_options.remove(name) {
+                    settings.queue_options.insert(new_name.clone(), options);
+                }
                 (Some(name.as_str()), Some(new_name))
             }
             QueueEdit::Delete { name, target } => {
@@ -141,6 +144,7 @@ impl Store {
                 }
                 catalog.retain(|q| q != name);
                 settings.paused_queues.retain(|q| q != name);
+                settings.queue_options.remove(name);
                 (Some(name.as_str()), Some(target.to_string()))
             }
         };

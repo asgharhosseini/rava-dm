@@ -957,3 +957,277 @@ async fn deleting_an_active_queue_checkpoints_to_a_held_destination_and_reset_ke
     );
     manager.shutdown().await;
 }
+
+#[tokio::test]
+async fn queue_limits_order_and_start_selected_keep_manual_pauses_and_other_holds() {
+    use rava_core::{PauseReason, QueueOptions, QueueOrder};
+    let server = server().await;
+    let temp = TempDir::new().unwrap();
+    let manager = Manager::open(&temp.path().join("data")).unwrap();
+    manager.control_queue(None, true).await.unwrap();
+    let request = |number, queue: &str, paused| AddRequest {
+        url: format!("{}/slow?number={number}", server.base),
+        directory: Some(temp.path().join("files")),
+        queue: Some(queue.into()),
+        paused: Some(paused),
+        connection_limit: Some(1),
+        ..Default::default()
+    };
+    let first = manager.add(request(1, "Work", false)).await.unwrap();
+    let newest = manager.add(request(2, "Work", false)).await.unwrap();
+    let manual = manager.add(request(3, "Work", true)).await.unwrap();
+    let other = manager.add(request(4, "Other", false)).await.unwrap();
+    manager
+        .save_queue_options(
+            "Work".into(),
+            QueueOptions {
+                max_downloads: Some(1),
+                order: QueueOrder::Newest,
+                schedule: None,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let stale = manager.settings().unwrap();
+    manager.start();
+    manager.start_queue("Work").await.unwrap();
+    wait_for(&manager, &newest.id, |j| j.downloaded > 0).await;
+    assert_eq!(manager.get(&first.id).await.unwrap().status, Status::Queued);
+    assert_eq!(manager.get(&other.id).await.unwrap().status, Status::Queued);
+    assert!(manager
+        .settings()
+        .unwrap()
+        .paused_queues
+        .contains(&"Other".into()));
+    assert_eq!(
+        manager.get(&manual.id).await.unwrap().pause_reason,
+        Some(PauseReason::Manual)
+    );
+    manager.save_settings(&stale).unwrap();
+    assert_eq!(
+        manager.settings().unwrap().queue_options["Work"].max_downloads,
+        Some(1)
+    );
+    let mut max_active = 0;
+    for _ in 0..400 {
+        let jobs = manager.list().await;
+        max_active = max_active.max(
+            jobs.iter()
+                .filter(|j| j.queue == "Work" && j.status == Status::Downloading)
+                .count(),
+        );
+        if jobs
+            .iter()
+            .filter(|j| j.id == first.id || j.id == newest.id)
+            .all(|j| j.status == Status::Completed)
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(max_active, 1);
+    assert_eq!(
+        manager.get(&first.id).await.unwrap().status,
+        Status::Completed
+    );
+    manager.control_queue(None, false).await.unwrap();
+    assert_eq!(
+        terminal(&manager, &other.id).await.status,
+        Status::Completed
+    );
+    assert_eq!(
+        manager.get(&manual.id).await.unwrap().status,
+        Status::Paused
+    );
+    assert_eq!(
+        std::fs::read(first.directory.join(first.filename)).unwrap(),
+        payload(1)
+    );
+    manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn queue_plan_checkpoints_at_stop_survives_restart_and_manual_start_overrides_it() {
+    use rava_core::{PauseReason, QueueOptions, QueueSchedule};
+    let server = server().await;
+    let temp = TempDir::new().unwrap();
+    let data = temp.path().join("data");
+    let manager = Manager::open(&data).unwrap();
+    let request = |number, paused| AddRequest {
+        url: format!("{}/slow?plan={number}", server.base),
+        directory: Some(temp.path().join("files")),
+        queue: Some("Plan".into()),
+        paused: Some(paused),
+        connection_limit: Some(1),
+        speed_limit_kib: Some(1024),
+        ..Default::default()
+    };
+    let job = manager.add(request(1, false)).await.unwrap();
+    let manual = manager.add(request(2, true)).await.unwrap();
+    let start = rava_core::now() + 2;
+    manager
+        .save_queue_options(
+            "Plan".into(),
+            QueueOptions {
+                max_downloads: Some(1),
+                schedule: Some(QueueSchedule {
+                    enabled: true,
+                    start_at: start,
+                    stop_at: Some(start + 2),
+                    started: false,
+                    finished: false,
+                }),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    manager.start();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(server.ranges.lock().unwrap().is_empty());
+    wait_for(&manager, &job.id, |j| j.downloaded > 0).await;
+    let paused = wait_for(&manager, &job.id, |j| j.status == Status::Paused).await;
+    assert_eq!(paused.pause_reason, Some(PauseReason::Schedule));
+    assert!(paused.downloaded > 0 && paused.downloaded < paused.total.unwrap());
+    assert!(
+        manager.settings().unwrap().queue_options["Plan"]
+            .schedule
+            .as_ref()
+            .unwrap()
+            .finished
+    );
+    manager.shutdown().await;
+    drop(manager);
+    let manager = Manager::open(&data).unwrap();
+    manager.start();
+    tokio::time::sleep(Duration::from_millis(450)).await;
+    assert_eq!(
+        manager.get(&job.id).await.unwrap().downloaded,
+        paused.downloaded
+    );
+    manager.start_queue("Plan").await.unwrap();
+    let completed = terminal(&manager, &job.id).await;
+    assert_eq!(completed.status, Status::Completed);
+    assert_eq!(
+        manager.get(&manual.id).await.unwrap().status,
+        Status::Paused
+    );
+    assert_eq!(
+        std::fs::read(completed.directory.join(completed.filename)).unwrap(),
+        payload(1)
+    );
+    manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn missed_queue_window_never_starts_late_and_profile_edits_follow_queue_names() {
+    use rava_core::{QueueEdit, QueueOptions, QueueSchedule};
+    let server = server().await;
+    let temp = TempDir::new().unwrap();
+    let data = temp.path().join("data");
+    let manager = Manager::open(&data).unwrap();
+    let job = manager
+        .add(AddRequest {
+            url: format!("{}/file", server.base),
+            directory: Some(temp.path().join("files")),
+            queue: Some("Work".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let start = rava_core::now() + 1;
+    let options = QueueOptions {
+        max_downloads: Some(1),
+        schedule: Some(QueueSchedule {
+            enabled: true,
+            start_at: start,
+            stop_at: Some(start + 1),
+            started: false,
+            finished: false,
+        }),
+        ..Default::default()
+    };
+    manager
+        .save_queue_options("Work".into(), options.clone())
+        .await
+        .unwrap();
+    manager
+        .edit_queue(QueueEdit::Rename {
+            name: "Work".into(),
+            new_name: "Research".into(),
+        })
+        .await
+        .unwrap();
+    assert!(manager
+        .settings()
+        .unwrap()
+        .queue_options
+        .contains_key("Research"));
+    assert!(!manager
+        .settings()
+        .unwrap()
+        .queue_options
+        .contains_key("Work"));
+    // The engine was not running during the whole window (sleep/restart analogue).
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    manager.start();
+    tokio::time::sleep(Duration::from_millis(450)).await;
+    assert!(server.ranges.lock().unwrap().is_empty());
+    assert_eq!(manager.get(&job.id).await.unwrap().status, Status::Queued);
+    assert!(
+        manager.settings().unwrap().queue_options["Research"]
+            .schedule
+            .as_ref()
+            .unwrap()
+            .finished
+    );
+    assert!(manager
+        .save_queue_options(
+            "Research".into(),
+            QueueOptions {
+                max_downloads: Some(99),
+                ..Default::default()
+            }
+        )
+        .await
+        .is_err());
+    manager
+        .save_queue_options("Research".into(), options.clone())
+        .await
+        .unwrap();
+    assert!(
+        manager.settings().unwrap().queue_options["Research"]
+            .schedule
+            .as_ref()
+            .unwrap()
+            .finished
+    );
+    let mut expired = options;
+    expired.schedule.as_mut().unwrap().start_at -= 1;
+    assert!(manager
+        .save_queue_options("Research".into(), expired)
+        .await
+        .is_err());
+    manager.control_queue(Some("Research"), true).await.unwrap();
+    assert!(
+        !manager.settings().unwrap().queue_options["Research"]
+            .schedule
+            .as_ref()
+            .unwrap()
+            .enabled
+    );
+    manager
+        .edit_queue(QueueEdit::Delete {
+            name: "Research".into(),
+            target: Some("Main queue".into()),
+        })
+        .await
+        .unwrap();
+    assert!(!manager
+        .settings()
+        .unwrap()
+        .queue_options
+        .contains_key("Research"));
+    manager.shutdown().await;
+}

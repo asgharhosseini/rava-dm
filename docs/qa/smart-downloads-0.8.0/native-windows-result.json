@@ -1,0 +1,19 @@
+{
+  "platform": "Windows x64",
+  "binary": ".local\\native080-bin\\rava.exe",
+  "mocked": false,
+  "tests": [
+    "real Tauri IPC snapshot",
+    "text extraction deduplicates into the existing per-file confirmation flow",
+    "automatic native transfer window, deduplicated reopen, close leaves bytes advancing and does not reopen during the same run",
+    "page/media titles cross Native Messaging and metadata suggests a portable video name; manual edits win",
+    "UI intake downloads byte-exact HTTP range fixture",
+    "external native host ACK and live desktop intake",
+    "SHA-256 matches both completed fixtures",
+    "real IPC queue CRUD, active checkpoint/move to held queue and per-job limits",
+    "completion notice acknowledgement and persisted do-not-show preference",
+    "native completion-action warning opens after actual local download and cancellation destroys it; no Sleep/shutdown command is enabled or executed",
+    "Persian RTL and dark theme persist through native settings"
+  ],
+  "passed": true
+}

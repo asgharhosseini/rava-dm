@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { EndActionOptions } from "./EndActions";
+import type { EndAction } from "./types";
 import {
   ArrowDownToLine,
   File,
@@ -62,6 +64,9 @@ export function DownloadPreview({
     streaming ? 0 : (source.speed_limit_kib ?? settings.speed_limit_kib),
   );
   const [sha, setSha] = useState(source.expected_sha256 || "");
+  const [endAction, setEndAction] = useState<EndAction | "">(
+    source.end_action ?? "",
+  );
   const [info, setInfo] = useState<PreviewInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
@@ -72,7 +77,9 @@ export function DownloadPreview({
   const [remaining, setRemaining] = useState(
     item.expires_at - Math.floor(Date.now() / 1000),
   );
-  const dirtyName = useRef(Boolean(source.filename));
+  const dirtyName = useRef(
+    Boolean(source.filename && !source.filename_is_suggestion),
+  );
   const dirtyDirectory = useRef(Boolean(source.directory));
   const recovery = item.state === "committed";
   useEffect(() => {
@@ -186,6 +193,7 @@ export function DownloadPreview({
               {
                 ...source,
                 filename,
+                filename_is_suggestion: false,
                 directory,
                 queue: queue.trim(),
                 paused: mode === "queue",
@@ -193,6 +201,7 @@ export function DownloadPreview({
                 connection_limit: streaming ? 1 : connections,
                 speed_limit_kib: streaming ? 0 : speed,
                 expected_sha256: sha || undefined,
+                end_action: endAction || null,
               },
               remember,
               info?.size ?? null,
@@ -370,6 +379,16 @@ export function DownloadPreview({
         )}
         <details className="advanced">
           <summary>{t("advanced")}</summary>
+          <label htmlFor="preview-end-action">{t("afterDownload")}</label>
+          <select
+            id="preview-end-action"
+            disabled={busy || recovery}
+            value={endAction}
+            onChange={(e) => setEndAction(e.target.value as EndAction | "")}
+          >
+            <EndActionOptions t={t} inherit />
+          </select>
+          <p className="field-hint">{t("endActionHint")}</p>
           <div className="form-grid">
             <div>
               <label htmlFor="preview-connections">

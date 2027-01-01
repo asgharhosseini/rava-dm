@@ -124,21 +124,19 @@ test("do-not-show persists, clears pending notices and can be re-enabled in sett
   ).toBeVisible();
 });
 
-test("running download dialog applies limits, preserves transfers on close and defers completion notices", async ({
+test("independent download view applies limits and close never stops the transfer", async ({
   page,
 }) => {
-  await start(page);
-  await page
-    .locator(".file-cell")
-    .filter({ hasText: "Design-resources.zip" })
-    .click();
-  const progress = page.getByRole("dialog", {
+  await mockEngine(page, true, 0, false);
+  await page.goto("/?download=test-1");
+  const progress = page.getByRole("main", {
     name: "Download progress",
     exact: true,
   });
   await expect(
     progress.getByRole("progressbar", { name: "PROGRESS", exact: true }),
   ).toHaveAttribute("value", /33\.33/);
+  await progress.getByRole("tab", { name: "Settings", exact: true }).click();
   await progress
     .getByLabel("Connections per download", { exact: true })
     .selectOption("2");
@@ -156,21 +154,26 @@ test("running download dialog applies limits, preserves transfers on close and d
         ).args,
     ),
   ).toEqual({ id: "test-1", connections: 2, speed: 512 });
+  await progress.getByRole("tab", { name: "Progress", exact: true }).click();
   await command(page, "test_unknown_total", { id: "test-1" });
   await expect(
     progress.getByRole("progressbar", { name: "PROGRESS", exact: true }),
   ).not.toHaveAttribute("value", /.*/);
   await command(page, "test_complete", { id: "test-3" });
-  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.screenshot({ path: `${screenshots}/running-download-1365.png` });
   await progress
-    .locator(".modal-header")
+    .locator(".standalone-header")
     .getByRole("button", { name: "Close", exact: true })
     .click();
-  await expect(page.locator("tr.status-downloading")).toHaveCount(1);
-  await expect(
-    page.getByRole("dialog", { name: "Download complete", exact: true }),
-  ).toBeVisible();
+  expect(
+    (await command(page, "snapshot")).downloads.find(
+      (j: any) => j.id === "test-1",
+    ).status,
+  ).toBe("downloading");
+  expect(
+    await page.evaluate(() => (window as any).controlCalls.at(-1).command),
+  ).toBe("close_progress_window");
 });
 
 test("queue CRUD protects main queue, updates defaults and reassigns populated queues", async ({
@@ -364,6 +367,12 @@ test("Persian download dialogs and queue management fit narrow windows and retai
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.getByRole("button", { name: "Rava", exact: true }).click();
+  await command(page, "test_job_state", { id: "test-3", status: "completed" });
+  await expect(
+    page
+      .locator(".status-completed")
+      .filter({ hasText: "A-very-long-file-name" }),
+  ).toHaveCount(1);
   for (const viewport of [
     { width: 820, height: 720 },
     { width: 390, height: 844 },

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Rava requests permission to put your Mac to sleep or shut it down only when you enable a completion action and its cancellable countdown finishes.</string>
+</dict></plist>

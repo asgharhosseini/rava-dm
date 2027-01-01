@@ -1,5 +1,7 @@
 # Verification evidence
 
+Latest: [Rava 0.8.0 smart downloads, compact native windows, queues and completion actions](smart-downloads-0.8.0/verification.md). Historical records below retain their original scope.
+
 `native-windows.png`, `native-windows-persian.png` and `native-windows-result.json` come from the **real release-mode Tauri/WebView2 app**. `tests/native-desktop.mjs` starts that binary with isolated app data, serves deterministic local bytes, adds a transfer through the UI, adds another through the real native host, waits for completion and checks disk bytes and SHA-256. It also persists Persian/dark settings through real IPC. No invoke functions or progress values are mocked in this harness. This is a native app smoke test, not a full installer/uninstaller test.
 
 The harness was also run successfully against the **downloaded public Windows portable artifact**, after checking its ZIP digest against GitHub's published metadata. `RAVA_BIN_DIR` selects that extracted binary directory. Separately, Rava's release-mode CLI downloaded its own 9,541,219-byte public release ZIP over HTTPS using validated byte ranges and the expected published SHA-256; see `https-release-result.json`.
