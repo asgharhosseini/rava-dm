@@ -1,4 +1,3 @@
-import { EndActionOptions } from "./EndActions";
 import {
   useEffect,
   useMemo,
@@ -397,401 +396,72 @@ export function AddDialog({
   );
 }
 
-export function SettingsView({
-  settings,
+export function ExtensionsView({
   t,
-  onSave,
-  onReset,
-  queues,
-  onManageQueues,
+  compact = false,
+  onSetup,
 }: {
-  settings: Settings;
   t: T;
-  onSave: (settings: Settings) => Promise<void>;
-  onReset: () => Promise<Settings>;
-  queues: string[];
-  onManageQueues: () => void;
+  compact?: boolean;
+  onSetup?: () => void;
 }) {
-  const [form, setForm] = useState(settings);
-  const dirty = useRef(false);
-  useEffect(() => {
-    if (!dirty.current) setForm(settings);
-  }, [settings]);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [resetOpen, setResetOpen] = useState(false);
-  function field<K extends keyof Settings>(key: K, value: Settings[K]) {
-    dirty.current = true;
-    setForm((previous) => ({ ...previous, [key]: value }));
-  }
-  return (
-    <section className="settings-page">
-      <div className="page-eyebrow">RAVA / {t("settings")}</div>
-      <h1>{t("preferences")}</h1>
-      <p className="page-subtitle">{t("preferencesText")}</p>
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (!isDesktop()) {
-            setError(t("desktopRequired"));
-            return;
-          }
-          setBusy(true);
-          setError("");
-          try {
-            await onSave(form);
-            dirty.current = false;
-          } catch (e) {
-            setError(String(e));
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <section className="settings-section">
-          <h2>{t("general")}</h2>
-          <label htmlFor="settings-directory">{t("destination")}</label>
-          <div className="input-action">
-            <FolderOpen size={18} />
-            <input
-              id="settings-directory"
-              dir="ltr"
-              value={form.download_dir}
-              required
-              onChange={(e) => field("download_dir", e.target.value)}
-            />
-            <button
-              type="button"
-              onClick={async () => {
-                try {
-                  const path = await chooseDirectory();
-                  if (path) field("download_dir", path);
-                } catch (e) {
-                  setError(String(e));
-                }
-              }}
-            >
-              {t("browse")}
-            </button>
-          </div>
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={form.categorize}
-              onChange={(e) => field("categorize", e.target.checked)}
-            />
-            {t("categorize")}
-          </label>
-          <label htmlFor="default-queue">{t("defaultQueue")}</label>
-          <select
-            id="default-queue"
-            disabled={form.remember_last_queue !== false}
-            value={
-              queues.includes(form.default_queue || "Main queue")
-                ? form.default_queue || "Main queue"
-                : settings.default_queue || "Main queue"
-            }
-            onChange={(e) => field("default_queue", e.target.value)}
-          >
-            {queues.map((q) => (
-              <option key={q} value={q}>
-                {q === "Main queue" ? t("mainQueue") : q}
-              </option>
-            ))}
-          </select>
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={form.remember_last_queue !== false}
-              onChange={(e) => field("remember_last_queue", e.target.checked)}
-            />
-            {t("rememberLastQueue")}
-          </label>
-          <label htmlFor="naming-mode">{t("namingMode")}</label>
-          <select
-            id="naming-mode"
-            value={form.naming_mode || "smart"}
-            onChange={(e) =>
-              field("naming_mode", e.target.value as Settings["naming_mode"])
-            }
-          >
-            <option value="smart">{t("namingSmart")}</option>
-            <option value="original">{t("namingOriginal")}</option>
-            <option value="page_title">{t("namingPageTitle")}</option>
-          </select>
-          <p className="field-hint">{t("namingHint")}</p>
-        </section>
-        <section className="settings-section">
-          <h2>{t("transfers")}</h2>
-          <div className="form-grid">
-            <div>
-              <label htmlFor="max-downloads">{t("maxDownloads")}</label>
-              <input
-                id="max-downloads"
-                type="number"
-                min="1"
-                max="16"
-                required
-                value={form.max_downloads}
-                onChange={(e) => field("max_downloads", Number(e.target.value))}
-              />
-            </div>
-            <div>
-              <label htmlFor="connections">{t("connections")}</label>
-              <input
-                id="connections"
-                type="number"
-                min="1"
-                max="16"
-                required
-                value={form.connections}
-                onChange={(e) => field("connections", Number(e.target.value))}
-              />
-            </div>
-          </div>
-          <label htmlFor="speed-limit">{t("speedLimit")}</label>
-          <input
-            id="speed-limit"
-            type="number"
-            min="0"
-            max="1000000000"
-            required
-            value={form.speed_limit_kib}
-            onChange={(e) => field("speed_limit_kib", Number(e.target.value))}
-          />
-          <p className="field-hint">{t("unlimited")}</p>
-        </section>
-        <section className="settings-section">
-          <h2>{t("connectionSettings")}</h2>
-          <label htmlFor="proxy">{t("proxy")}</label>
-          <input
-            id="proxy"
-            dir="ltr"
-            value={form.proxy ?? ""}
-            placeholder="socks5://127.0.0.1:1080"
-            onChange={(e) => field("proxy", e.target.value || null)}
-          />
-          <p className="field-hint">{t("proxyHint")}</p>
-        </section>
-        <section className="settings-section">
-          <h2>{t("endActionTitle")}</h2>
-          <label htmlFor="default-end-action">{t("afterDownload")}</label>
-          <select
-            id="default-end-action"
-            value={form.download_end_action || "none"}
-            onChange={(e) =>
-              field(
-                "download_end_action",
-                e.target.value as Settings["download_end_action"],
-              )
-            }
-          >
-            <EndActionOptions t={t} />
-          </select>
-          <label htmlFor="end-action-delay">{t("endActionDelay")}</label>
-          <input
-            id="end-action-delay"
-            type="number"
-            min="15"
-            max="3600"
-            required
-            value={form.end_action_delay ?? 60}
-            onChange={(e) => field("end_action_delay", Number(e.target.value))}
-          />
-          <p className="field-hint">{t("endActionHint")}</p>
-          <button
-            type="button"
-            className="button secondary compact"
-            onClick={onManageQueues}
-          >
-            {t("manageQueues")}
-          </button>
-        </section>
-        <section className="settings-section">
-          <h2>{t("notifications")}</h2>
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={form.show_completion_dialogs !== false}
-              onChange={(e) =>
-                field("show_completion_dialogs", e.target.checked)
-              }
-            />
-            {t("showCompletion")}
-          </label>
-          <p className="field-hint">{t("completionPreferenceHint")}</p>
-          <h2>{t("progressWindowSettings")}</h2>
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={form.progress_auto_open !== false}
-              onChange={(e) => field("progress_auto_open", e.target.checked)}
-            />
-            {t("autoProgressWindow")}
-          </label>
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={Boolean(form.progress_always_on_top)}
-              onChange={(e) =>
-                field("progress_always_on_top", e.target.checked)
-              }
-            />
-            {t("defaultAlwaysOnTop")}
-          </label>
-        </section>
-        <section className="settings-section">
-          <h2>{t("appearance")}</h2>
-          <div className="form-grid">
-            <div>
-              <label htmlFor="language">{t("language")}</label>
-              <select
-                id="language"
-                value={form.language}
-                onChange={(e) =>
-                  field("language", e.target.value as Settings["language"])
-                }
-              >
-                <option value="en">English</option>
-                <option value="fa">فارسی</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="theme">{t("theme")}</label>
-              <select
-                id="theme"
-                value={form.theme}
-                onChange={(e) =>
-                  field("theme", e.target.value as Settings["theme"])
-                }
-              >
-                <option value="system">{t("system")}</option>
-                <option value="light">{t("light")}</option>
-                <option value="dark">{t("dark")}</option>
-              </select>
-            </div>
-          </div>
-        </section>
-        <section className="settings-section">
-          <h2>{t("queues")}</h2>
-          <button
-            className="button secondary"
-            type="button"
-            onClick={onManageQueues}
-          >
-            {t("manageQueues")}
-          </button>
-        </section>
-        {error && (
-          <p role="alert" className="form-error">
-            {error}
-          </p>
-        )}
-        <div className="settings-save">
-          <p className="field-hint">{t("settingsHint")}</p>
-          <button className="button primary" disabled={busy}>
-            {busy ? (
-              <LoaderCircle className="spin" size={17} />
-            ) : (
-              <Check size={17} />
-            )}
-            {t("save")}
-          </button>
-        </div>
-        <button
-          className="button secondary reset-preferences"
-          type="button"
-          disabled={busy || !isDesktop()}
-          onClick={() => setResetOpen(true)}
-        >
-          {t("resetPreferences")}
-        </button>
-      </form>
-      {resetOpen && (
-        <Modal
-          title={t("resetPreferences")}
-          t={t}
-          role="alertdialog"
-          onClose={() => {
-            if (!busy) setResetOpen(false);
-          }}
-        >
-          <div className="confirmation-body">
-            <p>{t("resetPreferencesHint")}</p>
-            {error && (
-              <p className="form-error" role="alert">
-                {error}
-              </p>
-            )}
-            <footer className="modal-footer">
-              <button
-                className="button secondary"
-                disabled={busy}
-                data-dialog-initial-focus
-                onClick={() => setResetOpen(false)}
-              >
-                {t("cancel")}
-              </button>
-              <button
-                className="button danger"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  setError("");
-                  try {
-                    const defaults = await onReset();
-                    dirty.current = false;
-                    setForm(defaults);
-                    setResetOpen(false);
-                  } catch (e) {
-                    setError(String(e));
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                {t("resetPreferences")}
-              </button>
-            </footer>
-          </div>
-        </Modal>
-      )}
-    </section>
-  );
-}
-
-export function ExtensionsView({ t }: { t: T }) {
   const [browser, setBrowser] = useState("chrome");
   const [extensionId, setExtensionId] = useState("");
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState(false);
   return (
-    <section className="info-page">
-      <div className="feature-symbol">
-        <Puzzle size={32} />
-      </div>
-      <div className="page-eyebrow">RAVA CONNECT</div>
-      <h1>{t("extensionTitle")}</h1>
+    <section className={compact ? "embedded-extensions" : "info-page"}>
+      {!compact && (
+        <>
+          <div className="feature-symbol">
+            <Puzzle size={32} />
+          </div>
+          <div className="page-eyebrow">RAVA CONNECT</div>
+        </>
+      )}
+      {compact ? (
+        <h2>{t("extensionTitle")}</h2>
+      ) : (
+        <h1>{t("extensionTitle")}</h1>
+      )}
       <p className="page-subtitle">{t("extensionText")}</p>
-      <div className="browser-badges">
-        <span>Chrome</span>
-        <span>Edge</span>
-        <span>Firefox</span>
-        <span>Brave</span>
-        <span>Opera</span>
-      </div>
-      <ol className="setup-steps">
-        {[1, 2, 3].map((n) => (
-          <li key={n}>
-            <span className="step-number">0{n}</span>
-            <div>
-              <h2>{t(`extensionStep${n}` as TranslationKey)}</h2>
-              <p>{t(`extensionStep${n}Text` as TranslationKey)}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
+      {!compact && (
+        <div className="browser-badges">
+          <span>Chrome</span>
+          <span>Edge</span>
+          <span>Firefox</span>
+          <span>Brave</span>
+          <span>Opera</span>
+        </div>
+      )}
+      {onSetup && (
+        <button
+          className="button primary compact"
+          type="button"
+          onClick={onSetup}
+        >
+          <Puzzle size={16} />
+          {t("setupChrome")}
+        </button>
+      )}
+      <details
+        className="extension-instructions"
+        open={compact ? undefined : true}
+      >
+        <summary hidden={!compact}>{t("extensionGuide")}</summary>
+        <ol className="setup-steps">
+          {[1, 2, 3].map((n) => (
+            <li key={n}>
+              <span className="step-number">0{n}</span>
+              <div>
+                <h2>{t(`extensionStep${n}` as TranslationKey)}</h2>
+                <p>{t(`extensionStep${n}Text` as TranslationKey)}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </details>
       <button
         className="button secondary"
         onClick={async () => {

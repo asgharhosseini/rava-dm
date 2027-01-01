@@ -115,6 +115,8 @@ export async function mockEngine(
             "edit_queue",
             "move_downloads",
             "set_download_limits",
+            "register_browser_host",
+            "save_settings",
             "cancel_end_action",
             "set_download_end_action",
           ].includes(command)
@@ -142,6 +144,8 @@ export async function mockEngine(
           };
         }
         if (command === "save_settings") {
+          if ((window as any).failPreferencesSave)
+            throw "Preferences could not be saved (synthetic fixture)";
           const profiles = settings.queue_options;
           const catalog = settings.saved_queues,
             holds = settings.paused_queues,
@@ -156,6 +160,8 @@ export async function mockEngine(
           if (!settings.show_completion_dialogs) completions.length = 0;
           return;
         }
+        if (command === "register_browser_host")
+          return "Native host registered (synthetic fixture)";
         if (command === "default_settings")
           return JSON.parse(JSON.stringify(defaults));
         if (command === "reset_settings") {

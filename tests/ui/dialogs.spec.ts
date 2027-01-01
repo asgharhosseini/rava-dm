@@ -108,6 +108,9 @@ test("do-not-show persists, clears pending notices and can be re-enabled in sett
     .click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page
+    .getByRole("tab", { name: "After completion", exact: true })
+    .click();
   await expect(
     page.getByLabel("Show a dialog when a download completes", { exact: true }),
   ).not.toBeChecked();
@@ -206,6 +209,7 @@ test("queue CRUD protects main queue, updates defaults and reassigns populated q
     target: "Research",
   });
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "Queues", exact: true }).click();
   await page
     .getByLabel("Use the last selected queue for new downloads", {
       exact: true,
@@ -292,6 +296,9 @@ test("reset defaults is confirmed and keeps queue definitions and holds", async 
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByLabel("Connections per download", { exact: true }).fill("3");
   await page
+    .getByRole("tab", { name: "After completion", exact: true })
+    .click();
+  await page
     .getByLabel("Show a dialog when a download completes", { exact: true })
     .uncheck();
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
@@ -361,6 +368,7 @@ test("Persian download dialogs and queue management fit narrow windows and retai
   await start(page);
   await queue(page, "پژوهش و پروژه‌های شخصی");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "Appearance", exact: true }).click();
   await page.getByLabel("Language", { exact: true }).selectOption("fa");
   await page.getByLabel("Theme", { exact: true }).selectOption("dark");
   await page.getByRole("button", { name: "Save changes", exact: true }).click();

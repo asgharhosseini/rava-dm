@@ -47,7 +47,6 @@ import {
   DetailDialog,
   ExtensionsView,
   Modal,
-  SettingsView,
 } from "./components";
 import { api, isDesktop } from "./api";
 import { Updater } from "./Updater";
@@ -55,6 +54,7 @@ import { DownloadPreview } from "./DownloadPreview";
 import { ExtensionSetup } from "./ExtensionSetup";
 import { CompletionDialog, MoveDialog } from "./DownloadDialogs";
 import { QueueManager } from "./QueueManager";
+import { SettingsView } from "./SettingsView";
 import { translator, type TranslationKey } from "./i18n";
 import type { Intake, Settings, Snapshot, Status } from "./types";
 import { bytes, hostname, percent, remaining } from "./utils";
@@ -1165,7 +1165,10 @@ export default function App() {
           <SettingsView
             settings={data.settings}
             queues={queueNames}
-            onManageQueues={() => navigate("queues")}
+            downloads={downloads}
+            refresh={refresh}
+            online={connection === "online"}
+            onSetupBrowser={() => setExtensionSetup(true)}
             t={t}
             onReset={async () => {
               const settings = await api.resetSettings();

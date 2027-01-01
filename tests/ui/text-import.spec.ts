@@ -158,6 +158,7 @@ test("Persian text import fits 820 and 390 widths with keyboard-accessible previ
   await start(page);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "Appearance", exact: true }).click();
   await page.getByLabel("Language", { exact: true }).selectOption("fa");
   await page.getByLabel("Theme", { exact: true }).selectOption("dark");
   await page.getByRole("button", { name: "Save changes", exact: true }).click();

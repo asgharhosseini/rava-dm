@@ -422,6 +422,25 @@ try {
   await page.waitForTimeout(1000);
   await page.screenshot({ path: `${qa}/native-windows.png`, fullPage: true });
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  assert.equal(await page.getByRole("tab").count(), 5);
+  await page.getByLabel("Connections per download", { exact: true }).fill("4");
+  await page.getByRole("tab", { name: "Browser", exact: true }).click();
+  await page
+    .getByRole("combobox", { name: "Browser", exact: true })
+    .selectOption("firefox");
+  await page.getByRole("tab", { name: "Downloads", exact: true }).click();
+  assert.equal(
+    await page
+      .getByLabel("Connections per download", { exact: true })
+      .inputValue(),
+    "4",
+  );
+  assert.equal(
+    (await invoke("snapshot")).settings.connections,
+    2,
+    "Switching tabs must not save preferences",
+  );
+  await page.getByRole("tab", { name: "Appearance", exact: true }).click();
   await page.getByLabel("Language", { exact: true }).selectOption("fa");
   await page.getByLabel("Theme", { exact: true }).selectOption("dark");
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
@@ -430,6 +449,7 @@ try {
       document.documentElement.dir === "rtl" &&
       document.documentElement.dataset.theme === "dark",
   );
+  assert.equal((await invoke("snapshot")).settings.connections, 4);
   await page.getByRole("button", { name: "Rava", exact: true }).click();
   await page.screenshot({
     path: `${qa}/native-windows-persian.png`,
@@ -457,6 +477,7 @@ try {
           "completion notice acknowledgement and persisted do-not-show preference",
           "native completion-action warning opens after actual local download and cancellation destroys it; no Sleep/shutdown command is enabled or executed",
           "Persian RTL and dark theme persist through native settings",
+          "five compact main preference tabs preserve unsaved input across Browser and Appearance and Save commits through real Tauri IPC",
         ],
         passed: true,
       },

@@ -9,6 +9,9 @@ test("completion preferences and a per-download override persist without executi
   await mockEngine(page, true, 0, false);
   await page.goto("/");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page
+    .getByRole("tab", { name: "After completion", exact: true })
+    .click();
   await expect(
     page.getByLabel("After this download completes", { exact: true }),
   ).toHaveValue("none");

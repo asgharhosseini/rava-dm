@@ -22,6 +22,7 @@ export function QueueManager({
   t,
   refresh,
   online,
+  embedded = false,
 }: {
   queues: string[];
   downloads: Download[];
@@ -29,6 +30,7 @@ export function QueueManager({
   t: T;
   refresh: () => void;
   online: boolean;
+  embedded?: boolean;
 }) {
   const [name, setName] = useState("");
   const [error, setError] = useState("");
@@ -62,9 +64,21 @@ export function QueueManager({
   }
   const disabled = busy || !online || !isDesktop();
   return (
-    <section className="settings-page queue-page">
-      <div className="page-eyebrow">RAVA / {t("queues")}</div>
-      <h1>{t("manageQueues")}</h1>
+    <section
+      className={
+        embedded
+          ? "queue-page embedded-queue-manager"
+          : "settings-page queue-page"
+      }
+    >
+      {embedded ? (
+        <h2>{t("manageQueues")}</h2>
+      ) : (
+        <>
+          <div className="page-eyebrow">RAVA / {t("queues")}</div>
+          <h1>{t("manageQueues")}</h1>
+        </>
+      )}
       <div className="queue-controls" aria-label={t("actions")}>
         <label htmlFor="managed-queue">{t("queueFilter")}</label>
         <select

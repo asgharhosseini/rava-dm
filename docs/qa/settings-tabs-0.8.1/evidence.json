@@ -1,0 +1,80 @@
+{
+  "contract": "../../settings-tabs-design.md — compact main settings, separate functional tabs, shared draft, independent forms and persistent actions.",
+  "targetViewports": ["1365x900", "820x720", "390x844"],
+  "accessibility": {
+    "status": "pass",
+    "evidence": "Labeled controls, tab/tabpanel relationships, one visible panel, Home/End and LTR/RTL arrows, focus on invalid fields in hidden panels, Escape from setup, reduced-motion mode and existing modal focus checks passed. Existing Rava theme tokens and visible focus are retained."
+  },
+  "responsive": {
+    "status": "pass",
+    "evidence": "Rendered English/light desktop and Persian/dark RTL at all three target viewports; no document overflow. Header is compact, tab navigation scrolls horizontally, content scrolls internally and footer remains in the viewport."
+  },
+  "contentStates": {
+    "loading": {
+      "status": "pass",
+      "evidence": "Delayed snapshot preserves selected tab and stable structure, populates folder defaults and keeps Save disabled until an edit."
+    },
+    "empty": {
+      "status": "pass",
+      "evidence": "Main queue and creation remain usable with no downloads; browser registration can run independently of an invalid application draft."
+    },
+    "error": {
+      "status": "pass",
+      "evidence": "Failed saves retain input and can be retried. Invalid fields select their own tab and receive focus without a hidden-control validation trap."
+    },
+    "partial": {
+      "status": "pass",
+      "evidence": "Offline snapshots retain drafts while queue actions disable. Queue/browser edits and long names survive switching through other panels."
+    },
+    "success": {
+      "status": "pass",
+      "evidence": "Shared preferences save across every panel, while real queue/profile controls, registration and reset retain their existing independent flows. Native integration is recorded separately after it runs."
+    },
+    "permission": {
+      "status": "pass",
+      "evidence": "Browser preview returns desktop-required feedback without writing preferences. Tests use synthetic data and a mocked bridge; switching tabs never invokes power actions."
+    }
+  },
+  "renderedEvidence": [
+    {
+      "viewport": "1365x900",
+      "artifact": "settings-downloads-1365.png",
+      "observation": "Compact English/light download groups, collapsed connection options, tabs and persistent Save/Reset."
+    },
+    {
+      "viewport": "1365x900",
+      "artifact": "settings-browser-1365.png",
+      "observation": "Actual browser setup/registration controls inside their tab; synthetic mocked native bridge."
+    },
+    {
+      "viewport": "1365x900",
+      "artifact": "settings-completion-1365.png",
+      "observation": "Completion action, countdown and notices form one dedicated panel. Default power action remains None."
+    },
+    {
+      "viewport": "820x720",
+      "artifact": "settings-downloads-persian-820.png",
+      "observation": "Persian dark RTL download tab, single-column groups and bounded panel scrolling."
+    },
+    {
+      "viewport": "390x844",
+      "artifact": "settings-downloads-persian-390.png",
+      "observation": "Narrow Persian tab strip scrolls horizontally while Save/Restore remain visible; no document overflow."
+    },
+    {
+      "viewport": "390x844",
+      "artifact": "settings-queues-persian-390.png",
+      "observation": "Default queue and real queue manager share a tab; narrow action buttons use a compact grid."
+    },
+    {
+      "viewport": "390x844",
+      "artifact": "settings-browser-persian-390.png",
+      "observation": "Browser setup and registration remain accessible without nested forms."
+    },
+    {
+      "viewport": "1365x900",
+      "artifact": "settings-permission-1365.png",
+      "observation": "Browser-only mode explicitly retains the desktop-required save boundary."
+    }
+  ]
+}
