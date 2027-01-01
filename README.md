@@ -7,7 +7,7 @@ Rava is an independent, MIT-licensed desktop download manager built with Rust, T
 
 **Chrome extension:** [download Rava Connect 0.5.0](https://github.com/asgharhosseini/rava-dm/releases/download/v0.8.0/Rava-Connect-Chrome-0.5.0.zip), then follow the [setup guide](docs/browser-extension.md) or [راهنمای فارسی](docs/chrome-extension.fa.md).
 
-![Rava running on Windows with two completed, verified local test downloads](docs/qa/native-windows.png)
+![Rava running on Windows with two completed, verified local test downloads](docs/qa/smart-downloads-0.8.0/native-windows.png)
 
 ## Working features
 

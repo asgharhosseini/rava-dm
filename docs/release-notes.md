@@ -8,7 +8,7 @@
 
 ## Validation and limits
 
-See [usage](smart-downloads.md) and [verification](qa/smart-downloads-0.8.0/verification.md) for test scope and synthetic rendered evidence. Core tests use local HTTP bytes and checkpoints; browser UI tests mock the bridge. Native Windows integration uses the release-mode app, Native Messaging and local fixtures. Power commands are tested without executing Sleep or Shutdown; a native Quit warning is cancelled before its deadline.
+See [usage](https://github.com/asgharhosseini/rava-dm/blob/v0.8.0/docs/smart-downloads.md) and [verification](https://github.com/asgharhosseini/rava-dm/blob/main/docs/qa/smart-downloads-0.8.0/verification.md) for test scope and synthetic rendered evidence. Core tests use local HTTP bytes and checkpoints; browser UI tests mock the bridge. Native Windows integration uses the release-mode app, Native Messaging and local fixtures. Power commands are tested without executing Sleep or Shutdown; a native Quit warning is cancelled before its deadline.
 
 Schedules require Rava to be running and do not wake the computer. OS permissions or unsaved documents can prevent power actions; applications are never force-closed. Manual macOS installation/UI and physical power-action verification are not claimed. The existing YouTube HTTP 403 problem remains unresolved. Streaming requires separately installed FFmpeg and reusable clear HTTP sources.
 
